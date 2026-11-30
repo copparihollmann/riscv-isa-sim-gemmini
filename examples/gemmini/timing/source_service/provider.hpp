@@ -5,6 +5,7 @@
 // Receiver source is selected by the target profile; no kernel library is included.
 #include <merlin_timing/engine.hpp>
 
+#include "local_address.hpp"
 #include "reader_packets.hpp"
 #include "pool_requests.hpp"
 #include "readout_geometry.hpp"
@@ -163,8 +164,8 @@ public:
   TargetObserver(Engine &engine, HardwareConfig hardware, Parameters parameters,
                  ResourceBindings resources, ValueId token_base = 0,
                  TransferHook transfer_hook = {}, SubmitHook submit_hook = {})
-      : engine_(engine), h_(hardware), parameters_(std::move(parameters)), resources_(resources),
-        base_(token_base), transfer_hook_(std::move(transfer_hook)), submit_hook_(std::move(submit_hook)),
+      : engine_(engine), h_(hardware), local_(h_.scratchpad_rows, h_.accumulator_rows),
+        parameters_(std::move(parameters)), resources_(resources), base_(token_base), transfer_hook_(std::move(transfer_hook)), submit_hook_(std::move(submit_hook)),
         accumulator_activation_(h_.reset_accumulator_activation),
         accumulator_not_softmax_(accumulator_activation_ && *accumulator_activation_ != 4) {
     if (required_tokens(h_) - 1 > std::numeric_limits<ValueId>::max() - base_)
@@ -247,6 +248,7 @@ private:
 
   Engine &engine_;
   HardwareConfig h_;
+  LocalAddressSpace local_;
   Parameters parameters_;
   ResourceBindings resources_;
   ValueId base_;
@@ -335,12 +337,18 @@ private:
     add(write ? event_writes_ : event_reads_, bytes);
     return true;
   }
+  // A compute A/B/D operand must name a scratchpad row; the RTL can read the
+  // accumulator there only when ex_read_from_acc is configured.
+  bool scratchpad_operand_out_of_range(const LocalAddressSpace::Address &a) const {
+    return !a.garbage && (a.is_acc || a.sp_row >= h_.scratchpad_rows);
+  }
   void rows(Packet value, bool write, bool accumulator, std::uint64_t stride = 1) {
-    if (value.address == 0xffffffffu || !value.rows || !value.cols) return;
+    const auto local = local_(value.address);
+    if (local.garbage || !value.rows || !value.cols) return;
     if (value.cols > h_.dim || value.rows > h_.dim) {
       fail("compute_packet_extent", true); row_aborted_ = true; return;
     }
-    const auto base = std::uint64_t(value.address & 0x1fffffffu);
+    const auto base = std::uint64_t(accumulator ? local.acc_row : local.sp_row);
     for (std::uint32_t i = 0; i < value.rows; ++i)
       if (!row(accumulator, base + i * stride, write,
                std::uint64_t(value.cols) * (accumulator ? h_.accumulator_bytes : h_.element_bytes))) return;
@@ -414,7 +422,7 @@ private:
       } else if(packet_load) {
         if(transfers_.size()!=1 || transfers_[0].write)return unknown_transfer(kind);
         phase=TransferPhase{0,{}};phase->row_bytes=transfers_[0].row_bytes;
-        const bool full_accumulator=((std::uint32_t(rs2_)>>31)&1) && !i8_accumulator_load;
+        const bool full_accumulator=local_(rs2_).is_acc && !i8_accumulator_load;
         phase->scratchpad_load=!full_accumulator&&!i8_accumulator_load;phase->full_accumulator_load=full_accumulator;phase->identity_i8_accumulator_load=i8_accumulator_load;phase->row_memory=transfer_hook_;
         if(full_accumulator && transfers_[0].rows==1)
           phase->full_accumulator_repeats=std::uint32_t((rs2_>>48)&65535)-1;
@@ -435,8 +443,7 @@ private:
         effects.minimum_latency=0;
       } else if(streamed || row_load) {
         phase=TransferPhase{arrival,{}};phase->row_bytes=transfers_[0].row_bytes;
-        if(streamed && h_.source_multiblock_i8_readout && (std::uint32_t(rs2_)&(1u<<31)) &&
-           !(std::uint32_t(rs2_)&(1u<<29)))
+        if(streamed && h_.source_multiblock_i8_readout && local_(rs2_).is_acc && !local_(rs2_).read_full)
           phase->accumulator_readout_blocks=std::uint32_t((((rs2_>>32)&65535)+h_.dim-1)/h_.dim);
         phase->scratchpad_load=row_load;
         phase->row_memory=transfer_hook_;
@@ -578,8 +585,9 @@ private:
     }
     const auto &load = loads_[id];
     const auto p = packet(encoded);
-    const bool accumulator = (p.address >> 31) & 1, accumulate = (p.address >> 30) & 1;
-    const auto base = std::uint64_t(p.address & 0x1fffffffu);
+    const auto local = local_(p.address);
+    const bool accumulator = local.is_acc, accumulate = local.accumulate;
+    const auto base = std::uint64_t(local.row());
     const auto width = accumulator && !load.shrunk ? h_.accumulator_bytes : h_.element_bytes;
     const auto capacity = accumulator ? h_.accumulator_rows : h_.scratchpad_rows;
     const auto blocks = (std::uint64_t(p.cols) + h_.dim - 1) / h_.dim;
@@ -652,9 +660,10 @@ private:
       return submit("store", resources_.store, 0, 0);
     }
     const auto p = packet(encoded);
-    const bool acc = (p.address >> 31) & 1, full = (p.address >> 29) & 1;
-    const auto base = std::uint64_t(p.address & 0x3ffffffu);
-    const auto norm = (p.address >> 26) & 7;
+    const auto local = local_(p.address);
+    const bool acc = local.is_acc, full = local.read_full;
+    const auto base = std::uint64_t(local.row());
+    const auto norm = local.norm;
     if (full && acc && !h_.full_width_accumulator_readout) fail("full_width_readout_unavailable", true);
     const bool normalizing = !store_.pool_stride && p.rows && p.cols;
     const bool readout = normalizing && acc && !norm;
@@ -766,20 +775,21 @@ private:
       return submit("compute", resources_.execute, 0, 0);
     }
     auto a = clipped(packet(rs1)), b = clipped(packet(rs2));
-    if (a.address == 0xffffffffu) fail("undefined_functional_discard_a");
-    if (a.address != 0xffffffffu && a.address >= h_.scratchpad_rows) fail("compute_a_address", true);
-    if (b.address != 0xffffffffu && b.address >= h_.scratchpad_rows) fail("compute_b_address", true);
+    // libgemmini leaves A undefined for a garbage A address.
+    if (local_(a.address).garbage) fail("undefined_functional_discard_a");
+    if (scratchpad_operand_out_of_range(local_(a.address))) fail("compute_a_address", true);
+    if (scratchpad_operand_out_of_range(local_(b.address))) fail("compute_b_address", true);
     if (execute_.a_transpose) std::swap(a.rows, a.cols);
     rows(a, false, false, execute_.a_stride);
     if (execute_.ws || !execute_.b_transpose) rows(b, false, false);
     else { std::swap(b.rows, b.cols); rows(b, false, false); }
     if (preloaded) {
       auto source = clipped(preload_.source);
-      if (source.address != 0xffffffffu && source.address >= h_.scratchpad_rows) fail("preload_source_address", true);
+      if (scratchpad_operand_out_of_range(local_(source.address))) fail("preload_source_address", true);
       if (execute_.ws && execute_.b_transpose) std::swap(source.rows, source.cols);
       rows(source, false, false);
       pe_weights_ = clipped(preload_.source);
-      if (pe_weights_.address == 0xffffffffu) pe_weights_.rows = pe_weights_.cols = 0;
+      if (local_(pe_weights_.address).garbage) pe_weights_.rows = pe_weights_.cols = 0;
       pe_shape_known_ = true;
       writes_.push_back(state(6));
     } else {
@@ -796,7 +806,8 @@ private:
       }
     }
     const auto output = preload_.output;
-    const bool acc = (output.address >> 31) & 1, accumulate = (output.address >> 30) & 1;
+    const auto output_local = local_(output.address);
+    const bool acc = output_local.is_acc, accumulate = output_local.accumulate;
     if (acc && accumulate) rows(output, false, true, execute_.c_stride);
     rows(output, true, acc, execute_.c_stride);
     const auto a_shape = clipped(packet(rs1)), b_shape = clipped(packet(rs2));
@@ -806,7 +817,7 @@ private:
     const auto nominal = std::uint64_t(h_.dim) * h_.dim * h_.dim;
     add(counters_.nominal_padded_macs, nominal);
     std::string kind = execute_.ws ? "compute_ws" : "compute_os";
-    if (!acc && output.address != 0xffffffffu) {
+    if (!acc && !output_local.garbage) {
       // A zero activation field selects NONE or SOFTMAX from accumulator
       // state; public apply_activation_sys treats both as identity.
       if (execute_.activation && *execute_.activation == 1) kind += "_relu";

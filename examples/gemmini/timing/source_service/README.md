@@ -36,6 +36,24 @@ fixed-capacity rebanking, merged/repaired operand placement and backpressure;
 they do not grant qualification for a new RTL configuration. The original
 four-bank selected configuration retains its source edge equations.
 
+### Local addresses
+
+Every site that reads a Gemmini local (scratchpad or accumulator) address uses
+`local_address.hpp`, which decodes it as the RTL `LocalAddr` does. With
+`M = max(log2ceil(scratchpad rows), log2ceil(accumulator rows))` data bits the
+address is `is_acc[31] accumulate[30] read_full[29] norm_cmd[28:26]
+garbage[25:M+1] garbage_bit[M] data[M-1:0]`. It is garbage (a no-op operand or
+output) when `is_acc`, `accumulate`, `read_full`, every data bit and the garbage
+bit are set, so `0xE0007FFF` and `0xE3FFFFFF` are garbage like `0xFFFFFFFF`.
+Scratchpad rows come from `data[log2ceil(scratchpad rows)-1:0]` and accumulator
+rows from `data[log2ceil(accumulator rows)-1:0]`: an accumulator row with bit 10
+set names the same row as without it, and garbage-field bits on a scratchpad
+address are ignored. `read_full` only selects the readout width, so it does not
+change where a compute output is written. Compute A/B/D operands that name the
+accumulator still refuse. Producers write `garbage_local_address` for a disabled
+operand. Standard forms decode exactly as before; `examples/gemmini/compare_estimates.py`
+checks that their reports stay byte-identical.
+
 ### Wide source-row publication
 
 Opt-in `wide_scratchpad_row_publication` requires selected mvin column/row field

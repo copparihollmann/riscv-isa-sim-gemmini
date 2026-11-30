@@ -51,6 +51,8 @@ class PostedSourceObserver {
  void actor(ActorRole role,std::uint64_t id,Cycle at,bool begin){if(actor_sink_)actor_sink_->edge(actor_sink_->opaque,role,id,at,begin);}
  void actor_done(Token t,Cycle at){auto i=actor_done_.find(t.id);if(i!=actor_done_.end()){actor(i->second,t.id,at,false);actor_done_.erase(i);}}
  spike_timing::Services&s_;Q&q_;HardwareConfig h_;StagedConfig config_;ValueId base_;
+ // Every local (SP/ACC) address operand is decoded as the RTL LocalAddr does.
+ LocalAddressSpace local_{h_.scratchpad_rows,h_.accumulator_rows};
  std::unique_ptr<PostedAccumulator>accumulator_ports_;
  std::vector<ResourceId>accumulator_banks_;std::uint64_t accumulator_bank_rows_=0;
  std::map<ValueId,Row> rows_;std::array<std::deque<std::shared_ptr<Command>>,3> queues_;
@@ -330,7 +332,7 @@ class PostedSourceObserver {
      if(out.tag_owner){
        const auto tag=ws_tag_commands_.find(*out.tag_owner);
        if(tag==ws_tag_commands_.end()||c->kind!="compute_ws"){fail("mesh result requires its original preload/compute tag");return;}
-       const auto expected=base_+h_.scratchpad_rows+(std::uint32_t(tag->second->rs2)&0x3fffffffu);
+       const auto expected=base_+h_.scratchpad_rows+local_(tag->second->rs2).acc_row;
        if(out.row==0&&(c->outputs.size()!=std::min<std::uint64_t>(h_.dim,tag->second->rs2>>48)||c->outputs.size()>out.total)){
          fail("mesh result shape disagrees with original preload tag/total_rows");return;
        }
@@ -384,7 +386,7 @@ class PostedSourceObserver {
    for(const auto&r:edge.consumed){(void)r;s_.feature("target.posted.execute_sp_row_responses",1);}
    if(edge.request_fire){
      const auto&stream=ws_streams_.at(edge.request_owner);const auto tag_command=stream.command->kind=="preload"?stream.command:stream.paired;
-     std::optional<std::uint64_t>owner;if(tag_command&&std::uint32_t(tag_command->rs2)!=0xffffffffu)owner=tag_command->done.id;
+     std::optional<std::uint64_t>owner;if(tag_command&&!local_(tag_command->rs2).garbage)owner=tag_command->done.id;
      ws_mesh_tags_.accept(edge.request_owner,edge.request_rows,owner);
      s_.feature("target.posted.execute_mesh_requests",1);
    }
@@ -392,8 +394,8 @@ class PostedSourceObserver {
    if(edge.source_consumed){
      const auto stream=ws_streams_.at(source_owner);auto c=stream.command,paired=stream.paired;
      if(c->kind=="compute_ws")ws_pending_completed_.push_back({at+1,c});
-     if(c->kind=="preload"&&std::uint32_t(c->rs2)==0xffffffffu)ws_pending_completed_.push_back({at+1,c});
-     if(paired&&std::uint32_t(paired->rs2)==0xffffffffu)ws_pending_completed_.push_back({at+1,paired});
+     if(c->kind=="preload"&&local_(c->rs2).garbage)ws_pending_completed_.push_back({at+1,c});
+     if(paired&&local_(paired->rs2).garbage)ws_pending_completed_.push_back({at+1,paired});
      if(ws_pending_completed_.size()>2){fail("execute pending RS ids exceed actual two registers");return;}
      q_.post(at+1,{},[this,c,paired](auto&,auto t){
        once(c->consume);actor(ActorRole::execute_feed,c->consume.id,t,false);
@@ -409,12 +411,15 @@ class PostedSourceObserver {
  void ws_begin(const std::shared_ptr<Command>&c,const std::shared_ptr<Command>&paired,Cycle at){
    using C=ExecuteOperandCounters;std::array<C::Operand,3>operands{};
    for(auto row:c->outputs)if(!acc(row)){fail("finite WS mesh output requires actual ACC row publication");return;}
-   const auto operand=[](std::uint64_t packet,bool active){const bool garbage=std::uint32_t(packet)==0xffffffffu;return C::Operand{garbage?0u:std::uint32_t(packet),unsigned(std::min<std::uint64_t>(16,packet>>48)),garbage,active};};
+   bool accumulator_operand=false;
+   const auto operand=[this,&accumulator_operand](std::uint64_t packet,bool active){const auto a=local_(packet);accumulator_operand|=a.accumulator();
+     return C::Operand{a.garbage?0u:a.sp_row,unsigned(std::min<std::uint64_t>(16,packet>>48)),a.garbage,active};};
    unsigned total;
    if(c->kind=="preload"){operands[2]=operand(c->rs1,true);total=operands[2].garbage?4:16;}
    else{operands[0]=operand(c->rs1,true);operands[1]=operand(c->rs2,true);operands[2]=paired?operand(paired->rs1,true):C::Operand{};
      operands[0].stride=c->a_stride;
      total=paired&&!operands[2].garbage?16:std::max({operands[0].garbage?1u:operands[0].rows,operands[1].garbage?1u:operands[1].rows,4u});}
+   if(accumulator_operand){fail("finite WS operand reads accumulator rows");return;}
    if(c->a_stride!=1&&c->kind=="compute_ws"&&
       std::uint64_t(operands[0].address)+(total-1)*std::uint64_t(c->a_stride)>=h_.scratchpad_rows){
      fail("nonunit A padded counter wrap is not source established");return;
@@ -426,8 +431,8 @@ class PostedSourceObserver {
    // The first stream starts with the component's owner0; all later source
    // ids are the original command's token, never a later CPU instruction.
    const auto owner=ws_feed_->source_owner();ws_streams_.emplace(owner,WsStream{c,paired});
-   const auto tag_command=c->kind=="preload"?c:paired;if(tag_command&&std::uint32_t(tag_command->rs2)!=0xffffffffu){
-     if(!(std::uint32_t(tag_command->rs2)&0x80000000u)){fail("finite WS preload C tag requires actual ACC storage");return;}
+   const auto tag_command=c->kind=="preload"?c:paired;if(tag_command&&!local_(tag_command->rs2).garbage){
+     if(!local_(tag_command->rs2).is_acc){fail("finite WS preload C tag requires actual ACC storage");return;}
      ws_tag_commands_[tag_command->done.id]=tag_command;
    }
    if(c->kind=="preload")pe_ready_=c->consume;else if(paired)pe_ready_=paired->consume;
@@ -436,8 +441,9 @@ class PostedSourceObserver {
  void preload(const std::shared_ptr<Command>&c,Cycle at){
    if(!c->occupancy || *c->occupancy!=h_.dim){fail("unsupported PRELOAD feed law");return;}
    if(ws_operand_pipeline_){ws_begin(c,{},at);return;}
-   const auto total_rows=ws_garbage_preload_rows_&&std::uint32_t(c->rs1)==0xffffffffu?Cycle{4}:*c->occupancy;
-   if(ws_garbage_preload_rows_&&std::uint32_t(c->rs1)==0xffffffffu){
+   const bool garbage_source=local_(c->rs1).garbage;
+   const auto total_rows=ws_garbage_preload_rows_&&garbage_source?Cycle{4}:*c->occupancy;
+   if(ws_garbage_preload_rows_&&garbage_source){
      if(!c->sp_reads.empty()){fail("garbage PRELOAD has physical source rows");return;}
      s_.feature("target.posted.ws_garbage_preload_total_rows",total_rows);
    }
@@ -467,8 +473,8 @@ class PostedSourceObserver {
    }
    if(ws_operand_pipeline_){ws_begin(c,paired,at);return;}
    const auto a_rows=std::min<std::uint64_t>(h_.dim,c->rs1>>48);
-   const auto b_address=std::uint32_t(c->rs2);const auto b_rows=b_address==0xffffffffu?1:std::min<std::uint64_t>(h_.dim,c->rs2>>48);
-   const bool paired_garbage=ws_garbage_preload_rows_&&paired&&std::uint32_t(paired->rs1)==0xffffffffu;
+   const auto b_rows=local_(c->rs2).garbage?1:std::min<std::uint64_t>(h_.dim,c->rs2>>48);
+   const bool paired_garbage=ws_garbage_preload_rows_&&paired&&local_(paired->rs1).garbage;
    const auto feed_rows=paired&&!paired_garbage?h_.dim:std::max<std::uint64_t>({a_rows,b_rows,4});
    const Cycle feed_cycles=feed_rows+(ws_first_row_?0:1);
    Stage feed;feed.origin=tag(c,"feed");feed.earliest=at;feed.latency=feed_cycles;feed.reads=c->sp_reads;if(paired)feed.reads.insert(feed.reads.end(),paired->sp_reads.begin(),paired->sp_reads.end());feed.hold_reads_until_ready=true;
@@ -741,7 +747,7 @@ class PostedSourceObserver {
      if(!--load_remaining_.at(c.get()).at(row))once(c->row_ready.at(row));
    },tag(c,(c->phase->full_accumulator_load||c->phase->identity_i8_accumulator_load)?"acc_load_write":"sp_write"),response->next==response->packet.outputs.size()});
    item->i8_accumulator=c->phase->identity_i8_accumulator_load;
-   item->accumulate=(item->i8_accumulator||c->phase->full_accumulator_load)&&bool((c->rs2>>30)&1);
+   item->accumulate=(item->i8_accumulator||c->phase->full_accumulator_load)&&local_(c->rs2).accumulate;
    if(c->phase->input_row_repeats){
      const auto count=c->phase->input_row_repeats+1;
      if(!c->phase->scratchpad_load || item->i8_accumulator || c->phase->full_accumulator_load ||
@@ -821,7 +827,7 @@ class PostedSourceObserver {
    }
    if(c->phase->identity_i8_accumulator_load&&!identity_i8_accumulator_load_){fail("identity i8 ACC load law not selected");return;}
    if(c->phase->full_accumulator_load&&!full_acc_load_path_){fail("posted full ACC load law not selected");return;}
-   if(c->phase->full_accumulator_load&&((c->rs2>>30)&1)&&!accumulator_ports_){
+   if(c->phase->full_accumulator_load&&local_(c->rs2).accumulate&&!accumulator_ports_){
      fail("full ACC accumulating load requires source bank RMW arbitration");return;
    }
    struct State{std::size_t next=0,returned=0,merged=0;std::vector<Token>fragments;};
@@ -1231,7 +1237,7 @@ class PostedSourceObserver {
    const auto result=s_.engine.submit_detached(event);
    if(result.start!=std::optional<Cycle>{at}||result.ready!=std::optional<Cycle>{at}){fail("typed write storage publication changed");return;}
    once(published);once(stored);
-   if(!(std::uint32_t(c->rs2)&(1u<<29)))s_.feature("target.posted.masked_i8_storage_publications",1);
+   if(!local_(c->rs2).read_full)s_.feature("target.posted.masked_i8_storage_publications",1);
  }
  void masked_i8_packet(const std::shared_ptr<Command>&c,WriterPacket packet,Token completed,Cycle time,Token captured,PostedOneBeatWriter::Idle writer_idle={}){
        auto ack_done=token(),published=token();
@@ -1284,7 +1290,7 @@ class PostedSourceObserver {
  }
  void masked_i8_store(const std::shared_ptr<Command>&c,Cycle at){
    if(!source_d_||(!write_service_&&!write_service_v2_)||c->transfers.size()!=1||!c->phase||!config_.readout_stream||
-      !(std::uint32_t(c->rs2)&(1u<<31))||(std::uint32_t(c->rs2)&(1u<<29))){fail("masked i8 source service absent or non-ACC input");return;}
+      !local_(c->rs2).is_acc||local_(c->rs2).read_full){fail("masked i8 source service absent or non-ACC input");return;}
    const auto transfer=c->transfers[0];auto packets=one_beat_writer_rows(transfer.address,transfer.rows,transfer.row_bytes,transfer.row_stride);
    if(!packets||transfer.rows!=c->acc_reads.size()){fail("masked i8 store requires original one-beat row packets");return;}
    std::vector<Token>done;
@@ -1302,8 +1308,8 @@ class PostedSourceObserver {
  }
  void aligned_i8_store(const std::shared_ptr<Command>&c,Cycle at){
    if(c->transfers.size()!=1||!c->phase||!config_.readout_stream||c->transfers[0].row_bytes!=16||
-      c->transfers[0].address%16||c->transfers[0].row_stride%16||!(std::uint32_t(c->rs2)&(1u<<31))||
-      (std::uint32_t(c->rs2)&(1u<<29))||c->transfers[0].rows>16||c->transfers[0].rows!=c->acc_reads.size()){
+      c->transfers[0].address%16||c->transfers[0].row_stride%16||!local_(c->rs2).is_acc||
+      local_(c->rs2).read_full||c->transfers[0].rows>16||c->transfers[0].rows!=c->acc_reads.size()){
      fail("source i8 readout requires one full aligned client beat per original ACC row");return;
    }
    const auto transfer=c->transfers[0];std::vector<Token>done;
@@ -1450,17 +1456,17 @@ class PostedSourceObserver {
  }
  void full_packet_store(const std::shared_ptr<Command>&c,Cycle at){
    if((!full_packet_service_&&!masked_packet_service_)||!c->phase||c->transfers.size()!=1||!config_.readout_stream||
-      !(std::uint32_t(c->rs2)&(1u<<31))||(!masked_packets_&&!(std::uint32_t(c->rs2)&(1u<<29)))){fail("full packet writer requires original raw ACC readout");return;}
+      !local_(c->rs2).is_acc||(!masked_packets_&&!local_(c->rs2).read_full)){fail("full packet writer requires original raw ACC readout");return;}
    const auto transfer=c->transfers[0];auto rows=masked_packets_?masked_writer_rows(transfer.address,transfer.rows,transfer.row_bytes,transfer.row_stride):full_writer_rows(transfer.address,transfer.rows,transfer.row_bytes,transfer.row_stride,16,64);
    const auto blocks=c->phase->accumulator_readout_blocks;
    if(!rows||!blocks||rows->size()*blocks!=c->acc_reads.size()||rows->size()>16){fail("full packet ACC row mapping unsupported");return;}
    if(blocks>1){
      const auto columns=(c->rs2>>32)&65535;
-     if(!multiblock_i8_readout_||blocks>4||(std::uint32_t(c->rs2)&(1u<<29))||
+     if(!multiblock_i8_readout_||blocks>4||local_(c->rs2).read_full||
         columns<=16||columns>64||blocks!=(columns+15)/16||transfer.row_bytes!=columns){
        fail("multiblock ACC readout lacks original narrow row geometry");return;
      }
-     const auto base=base_+h_.scratchpad_rows+(std::uint32_t(c->rs2)&0x3ffffffu);
+     const auto base=base_+h_.scratchpad_rows+local_(c->rs2).acc_row;
      for(std::size_t block=0;block<blocks;++block)for(std::size_t row=0;row<rows->size();++row)
        if(c->acc_reads[block*rows->size()+row]!=base+block*16+row){fail("multiblock ACC readout physical row order");return;}
    }
@@ -1595,20 +1601,20 @@ class PostedSourceObserver {
  }
  void store(const std::shared_ptr<Command>&c,Cycle at){
    if(c->kind=="pool_store"||c->kind=="pool_store_act1"){pool_store(c,at);return;}
-   if(full_packet_writer_&&(masked_packets_||(std::uint32_t(c->rs2)&(1u<<29)))){full_packet_store(c,at);return;}
+   if(full_packet_writer_&&(masked_packets_||local_(c->rs2).read_full)){full_packet_store(c,at);return;}
    // The typed SourceD route owns full as well as partial one-beat writes.
    // A full mask bypasses the SRAM read, but still traverses request admission,
    // A/D backpressure and independent S4 publication. Do not replace those
    // actors with the older aggregate minimum merely because the row is aligned.
-   if(source_d_&&!(std::uint32_t(c->rs2)&(1u<<29))&&c->transfers.size()==1){
+   if(source_d_&&!local_(c->rs2).read_full&&c->transfers.size()==1){
      masked_i8_store(c,at);return;
    }
-   if(i8_readout_&&!(std::uint32_t(c->rs2)&(1u<<29))){aligned_i8_store(c,at);return;}
+   if(i8_readout_&&!local_(c->rs2).read_full){aligned_i8_store(c,at);return;}
    if(c->transfers.size()!=1 || !c->phase || !config_.readout_stream ||
        c->original.reads.empty() || c->transfers[0].row_bytes%16 || c->transfers[0].address%16){
      fail("posted store requires full raw accumulator transactions");return;
    }
-   if(!(std::uint32_t(c->rs2)&(1u<<31))||!(std::uint32_t(c->rs2)&(1u<<29))){fail("posted store supports raw full-width ACC only");return;}
+   if(!local_(c->rs2).is_acc||!local_(c->rs2).read_full){fail("posted store supports raw full-width ACC only");return;}
    const auto transfer=c->transfers[0];
    if(transfer.rows>c->acc_reads.size() || transfer.row_bytes>64 || transfer.row_stride%16){fail("posted store row mapping");return;}
    std::vector<Token> results;
@@ -2189,7 +2195,9 @@ class PostedSourceObserver {
    // those previous D rows a second time. Derive actual A/B row addresses.
    auto reads=c->original.reads;
    if(kind=="preload"){
-     for(std::uint64_t row=0;row<std::min<std::uint64_t>(h_.dim,rs1>>48)&&std::uint32_t(rs1)!=0xffffffffu;++row)c->sp_reads.push_back(base_+std::uint32_t(rs1)+row);
+     const auto source=local_(rs1);
+     if(source.accumulator()){fail("posted PRELOAD source reads accumulator rows");return {};}
+     for(std::uint64_t row=0;row<std::min<std::uint64_t>(h_.dim,rs1>>48)&&!source.garbage;++row)c->sp_reads.push_back(base_+source.sp_row+row);
      // The semantic PRELOAD event publishes a descriptor, not its delayed D
      // consumption. Bind the actual source rows here so a pending LOAD cannot
      // be mistaken for ready(0), and a later overwrite retains this consumer.
@@ -2198,8 +2206,10 @@ class PostedSourceObserver {
    else if(kind=="compute_ws"){
      unsigned operand=0;
      for(auto packet:{rs1,rs2}){const auto stride=operand++==0?c->a_stride:1;
-       if(std::uint32_t(packet)!=0xffffffffu)
-         for(std::uint64_t row=0;row<std::min<std::uint64_t>(h_.dim,packet>>48);++row)c->sp_reads.push_back(base_+std::uint32_t(packet)+row*stride);
+       const auto local=local_(packet);
+       if(local.accumulator()){fail("posted compute operand reads accumulator rows");return {};}
+       if(!local.garbage)
+         for(std::uint64_t row=0;row<std::min<std::uint64_t>(h_.dim,packet>>48);++row)c->sp_reads.push_back(base_+local.sp_row+row*stride);
      }
      reads.erase(std::remove_if(reads.begin(),reads.end(),[&](auto row){return sp(row)&&!contains(c->sp_reads,row);}),reads.end());
    }
@@ -2211,9 +2221,9 @@ class PostedSourceObserver {
      // interval, including holes that never become SRAM requests. RAW waits
      // the original writer command, and those RS-only readers release on
      // ISSUE. Actual sampled rows retain their later consume obligations.
-     const auto address=std::uint32_t(rs1);
+     const auto a=local_(rs1);const auto address=a.sp_row;
      const auto span=std::min<std::uint64_t>(h_.dim,rs1>>48)*c->a_stride;
-     if(address==0xffffffffu||address+span>h_.scratchpad_rows){fail("nonunit A RS interval crosses selected scratchpad");return {};}
+     if(!a.scratchpad()||address+span>h_.scratchpad_rows){fail("nonunit A RS interval crosses selected scratchpad");return {};}
      for(std::uint64_t offset=0;offset<span;++offset){auto&state=rows_[base_+address+offset];
        state.readers.erase(std::remove_if(state.readers.begin(),state.readers.end(),[this](auto t){return q_.completed(t).has_value();}),state.readers.end());
        if(state.writer_command_done)c->dependencies.push_back(*state.writer_command_done);

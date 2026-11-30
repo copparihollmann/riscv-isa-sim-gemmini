@@ -14,7 +14,7 @@ SOURCES = ('README.md', 'bridge.cpp', 'provider.hpp', 'staged.hpp',
            'packet_load.hpp', 'reader_packets.hpp', 'pool_requests.hpp', 'readout_geometry.hpp',
            'streamed_packet_readout.hpp', 'writer_packets.hpp',
            'instruction_context.hpp', 'instruction_suffix.hpp', 'posted.hpp', 'execute_operand_counters.hpp', 'execute_operand_pipeline.hpp', 'execute_mesh_tags.hpp', 'command_ingress.hpp', 'registered_transport.hpp', 'posted_readout_frontend.hpp',
-           'posted_one_beat_writer.hpp','posted_source_d.hpp','posted_full_packet_writer.hpp','posted_cold_write.hpp','posted_accumulator.hpp','posted_zero_writer.hpp','posted_banked_store.hpp','posted_victim_probe.hpp','posted_read_allocation.hpp')
+           'posted_one_beat_writer.hpp','posted_source_d.hpp','posted_full_packet_writer.hpp','posted_cold_write.hpp','posted_accumulator.hpp','posted_zero_writer.hpp','posted_banked_store.hpp','posted_victim_probe.hpp','posted_read_allocation.hpp','local_address.hpp')
 
 def export(destination: Path):
     root = Path(__file__).absolute().parent / 'source_service'

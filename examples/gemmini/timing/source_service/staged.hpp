@@ -2,6 +2,7 @@
 #define GEMMINI_STAGED_TIMING_V2_HPP
 
 #include "provider.hpp"
+#include "local_address.hpp"
 #include "streamed_readout.hpp"
 #include "streamed_packet_readout.hpp"
 #include "scratchpad_load.hpp"
@@ -222,10 +223,11 @@ public:
     std::vector<ValueId> extra_reads;
     if (funct == 6) {
       extra_reads.push_back(execute_configuration_);
-      if (std::uint32_t(rs1) != 0xffffffffu && scratchpad_rows_) {
-        const auto address = std::uint32_t(rs1);
+      const auto source = local_(rs1);
+      if (!source.garbage && scratchpad_rows_) {
+        const auto address = source.sp_row;
         const auto rows = std::min<std::uint32_t>(rs1 >> 48, dim_);
-        if (std::uint64_t(address) + rows > scratchpad_rows_) {
+        if (source.is_acc || std::uint64_t(address) + rows > scratchpad_rows_) {
           missing("staged:preload_local_address_outside_selected_store");
           semantic_scope_known_ = false;
         } else for (std::uint32_t row = 0; row < rows; ++row)
@@ -241,10 +243,10 @@ public:
       if (!(rs1 & 128)) a_transpose_ = (rs1 >> 8) & 1;
     }
     const auto range = [&](std::uint64_t packet, std::uint64_t rows, DependencyPhases::Rows &into) {
-      const auto address = std::uint32_t(packet);
-      if (address == 0xffffffffu) return;
-      const bool accumulator = address >> 31;
-      const auto offset = address & 0x1fffffffu;
+      const auto address = local_(packet);
+      if (address.garbage) return;
+      const bool accumulator = address.is_acc;
+      const auto offset = address.row();
       if (rows > 1048576 || std::uint64_t(offset) + rows > (accumulator ? accumulator_rows_ : scratchpad_rows_)) {
         missing("staged:rs_operand_range_not_admitted"); semantic_scope_known_ = false; return;
       }
@@ -331,8 +333,7 @@ public:
       pending->preload_feed_lifetime = config_.ws_feed_queue_release && epoch_ws_configured_ &&
           funct==4 && a_stride_==1 && c_stride_==1 && full_packet(rs1) && full_packet(rs2) &&
           full_packet(last_preload_source_) && full_packet(last_preload_output_) &&
-          std::uint32_t(last_preload_source_)<scratchpad_rows_ &&
-          (std::uint32_t(last_preload_output_)>>29)==4;
+          in_scratchpad(last_preload_source_) && acc_overwrite(last_preload_output_);
       const bool paired=pair_preload(*pending,ticket->admitted,funct,rs1,rs2);
       {
         const auto consumed=paired ? last_pair_consumed_.value() : schedule(*pending);
@@ -368,7 +369,7 @@ public:
       if (config_.serialized_execute_epochs && computed_since_fence_)
         command->earliest = std::max(command->earliest, last_compute_feed_ready_.value_or(*last_compute_ready_));
       last_preload_source_ = rs1; last_preload_output_ = rs2;
-      command->preload_requires_result = std::uint32_t(rs2) != 0xffffffffu;
+      command->preload_requires_result = !local_(rs2).garbage;
       pending_ = std::move(command);
       return {ticket->admitted, ticket->admitted, ticket->admitted, merlin_timing::UnknownReason::none};
     }
@@ -394,8 +395,8 @@ public:
         ++output_rows;
       }
       command->split_ws = full(rs1) && full(rs2) && full(last_preload_source_) &&
-          full(last_preload_output_) && std::uint32_t(last_preload_source_) != 0xffffffffu &&
-          (std::uint32_t(last_preload_output_) >> 29) == 4 &&
+          full(last_preload_output_) && !local_(last_preload_source_).garbage &&
+          acc_overwrite(last_preload_output_) &&
           reads_sp && writes_acc && output_rows == dim_;
       // The trusted provider adds output reads only for ACC accumulation.
       // Inspect both packets and exact effects; an ACC mesh input, alias, tail,
@@ -403,15 +404,11 @@ public:
       for (const auto value : command->retained)
         if (local(value) && value - local_base_ < scratchpad_rows_)
           only_output_acc_reads = false;
-      const auto sp_packet = [&](std::uint64_t p, bool garbage) {
-        const auto address = std::uint32_t(p);
-        return (garbage && address == 0xffffffffu) ||
-            (address < scratchpad_rows_ && std::uint64_t(address) + dim_ <= scratchpad_rows_);
-      };
+      const auto sp_packet = [&](std::uint64_t p, bool garbage) { return scratchpad_span(p, dim_, garbage); };
       command->split_accumulating_ws = config_.split_ws_accumulate_operands &&
           full(rs1) && full(rs2) && full(last_preload_source_) && full(last_preload_output_) &&
           sp_packet(rs1, false) && sp_packet(rs2, true) && sp_packet(last_preload_source_, false) &&
-          (std::uint32_t(last_preload_output_) >> 29) == 6 &&
+          acc_accumulate(last_preload_output_) &&
           writes_acc && output_rows == dim_ && acc_writes.size() == dim_ &&
           acc_reads == acc_writes && only_output_acc_reads;
       // Keeping the FULL DIM occupancy avoids any assumption that the current
@@ -419,22 +416,21 @@ public:
       // read holds; ACC/RMW, descriptors, RS/FIFO release and output latency stay
       // conservative. A/D may not share a single-ported bank in this subset.
       const auto bounded_sp = [&](std::uint64_t p,bool garbage) {
-        const auto address=std::uint32_t(p),rows=std::uint32_t(p>>48);
+        const auto rows=std::uint32_t(p>>48);
         const auto cols=std::uint32_t((p>>32)&65535);
         if(!rows || rows>dim_ || !cols || cols>dim_)return false;
-        return (garbage && address==0xffffffffu) ||
-            (address<scratchpad_rows_ && std::uint64_t(address)+rows<=scratchpad_rows_);
+        return scratchpad_span(p,rows,garbage);
       };
       const auto out_rows=std::uint32_t(last_preload_output_>>48);
       const auto out_cols=std::uint32_t((last_preload_output_>>32)&65535);
       const auto bank=config_.scratchpad_bank_rows;
-      const auto a_row=std::uint32_t(rs1),d_row=std::uint32_t(last_preload_source_);
+      const auto a_row=local_(rs1).sp_row,d_row=local_(last_preload_source_).sp_row;
       command->bounded_ws_operands=config_.bounded_ws_operand_release &&
           !command->split_ws && !command->split_accumulating_ws && bank &&
           bounded_sp(rs1,false) && bounded_sp(rs2,true) && bounded_sp(last_preload_source_,false) &&
-          std::uint32_t(rs2)==0xffffffffu && a_row/bank!=d_row/bank &&
+          local_(rs2).garbage && a_row/bank!=d_row/bank &&
           a_row%bank+dim_<=bank && d_row%bank+dim_<=bank &&
-          ((std::uint32_t(last_preload_output_)>>29)==4 || (std::uint32_t(last_preload_output_)>>29)==6) &&
+          local_(last_preload_output_).accumulator() &&
           out_rows>0 && out_rows<=dim_ && out_cols>0 && out_cols<=dim_ &&
           out_rows==(rs1>>48) && writes_acc && output_rows==out_rows &&
           acc_writes.size()==out_rows && only_output_acc_reads &&
@@ -448,7 +444,7 @@ public:
       // Remove only previous-D duplicate reads; actual future PRELOAD remains
       // independently ordered and owns its D read/port/RS/FIFO lifetime.
       std::set<ValueId> expected;
-      const auto d=std::uint32_t(last_preload_source_),rows=std::uint32_t(last_preload_source_>>48);
+      const auto d=local_(last_preload_source_).sp_row,rows=std::uint32_t(last_preload_source_>>48);
       for(std::uint32_t r=0;r<rows;++r)expected.insert(local_base_+d+r);
       bool state_edge=false,retained_rhs=false,all_rhs=expected==consumed_preload_rows;
       for(const auto value:command->reads)if(consumed_preload_state.count(value))state_edge=true;
@@ -466,7 +462,7 @@ public:
     // event, reading future guest state or granting any command queue credit.
     if(config_.source_fenced_single_mul && proven_single_mul_ && funct==4 &&
        command->bounded_ws_operands && command->preload_operands_consumed &&
-       std::uint32_t(rs2)==0xffffffffu && (rs1>>48)>0 && (rs1>>48)<dim_ &&
+       local_(rs2).garbage && (rs1>>48)>0 && (rs1>>48)<dim_ &&
        command->occupancy && *command->occupancy>=dim_+1) {
       command->occupancy=std::max<Cycle>(rs1>>48,4)+1;
       command->source_single_feed=true;++fenced_single_feeds_;
@@ -538,6 +534,21 @@ private:
   std::function<void(const std::string &)> unresolved_;
   ValueId local_base_;
   std::uint32_t scratchpad_rows_, dim_, accumulator_rows_;
+  LocalAddressSpace local_{scratchpad_rows_, accumulator_rows_};
+  // A non-garbage scratchpad address whose row is inside the selected store.
+  bool in_scratchpad(std::uint64_t packet) const {
+    const auto a = local_(packet); return a.scratchpad() && a.sp_row < scratchpad_rows_;
+  }
+  // Compute output written into the accumulator (overwriting or accumulating).
+  // read_full only selects the mvout width; the RTL ignores it for these writes.
+  bool acc_overwrite(std::uint64_t packet) const { const auto a = local_(packet); return a.accumulator() && !a.accumulate; }
+  bool acc_accumulate(std::uint64_t packet) const { const auto a = local_(packet); return a.accumulator() && a.accumulate; }
+  // In-range scratchpad rows [row, row + rows), or a garbage address when allowed.
+  bool scratchpad_span(std::uint64_t packet, std::uint64_t rows, bool garbage) const {
+    const auto a = local_(packet);
+    return (garbage && a.garbage) ||
+        (a.scratchpad() && a.sp_row < scratchpad_rows_ && std::uint64_t(a.sp_row) + rows <= scratchpad_rows_);
+  }
   std::uint32_t a_stride_ = 0, c_stride_ = 0;
   bool a_transpose_ = false;
 
@@ -588,10 +599,8 @@ private:
     return result;
   }
   bool bounded_packet(std::uint64_t p,bool garbage=false) const {
-    const auto address=std::uint32_t(p),rows=std::uint32_t(p>>48),cols=std::uint32_t((p>>32)&65535);
-    return rows && rows<=dim_ && cols && cols<=dim_ &&
-        ((garbage && address==0xffffffffu) || (address<scratchpad_rows_ &&
-        std::uint64_t(address)+rows<=scratchpad_rows_));
+    const auto rows=std::uint32_t(p>>48),cols=std::uint32_t((p>>32)&65535);
+    return rows && rows<=dim_ && cols && cols<=dim_ && scratchpad_span(p,rows,garbage);
   }
   // Same actual three-command lookahead as the legacy full-tile path. This
   // extension never delays/backdates an already-started compute to pair it.
@@ -605,18 +614,18 @@ private:
       return false;
     const auto &feed=*pair_feed_;
     if(!bounded_packet(feed.a) || !bounded_packet(feed.b,true) ||
-        std::uint32_t(feed.b)!=0xffffffffu || !bounded_packet(command.rs1) ||
+        !local_(feed.b).garbage || !bounded_packet(command.rs1) ||
         !bounded_packet(third_a) || !bounded_packet(third_b,true) ||
-        std::uint32_t(third_b)!=0xffffffffu || feed.consumed<feed.start ||
+        !local_(third_b).garbage || feed.consumed<feed.start ||
         feed.consumed-feed.start<dim_ || *command.occupancy>feed.consumed-feed.start ||
         *command.latency>feed.consumed-feed.start)return false;
-    const auto output=std::uint32_t(command.rs2),output_rows=std::uint32_t(command.rs2>>48);
-    const auto output_cols=std::uint32_t((command.rs2>>32)&65535),offset=output&0x1fffffffu;
-    if(((output>>29)!=4 && (output>>29)!=6) || !output_rows || output_rows>dim_ ||
+    const auto output=local_(command.rs2);const auto output_rows=std::uint32_t(command.rs2>>48);
+    const auto output_cols=std::uint32_t((command.rs2>>32)&65535),offset=output.acc_row;
+    if(!output.accumulator() || !output_rows || output_rows>dim_ ||
         !output_cols || output_cols>dim_ || std::uint64_t(offset)+output_rows>accumulator_rows_)
       return false;
     const auto bank_rows=config_.scratchpad_bank_rows;
-    const auto drow=std::uint32_t(command.rs1),arow=std::uint32_t(feed.a);
+    const auto drow=local_(command.rs1).sp_row,arow=local_(feed.a).sp_row;
     if(!bank_rows || arow/bank_rows==drow/bank_rows ||
         arow%bank_rows+dim_>bank_rows || drow%bank_rows+dim_>bank_rows)return false;
     // Both target arrivals and the actual third compute must be resident
@@ -634,7 +643,7 @@ private:
       if(!ready || *ready>issue_start)return false;
     }
     for(std::uint32_t r=0;r<std::uint32_t(third_a>>48);++r) {
-      const auto ready=engine_.ready(local_base_+std::uint32_t(third_a)+r);
+      const auto ready=engine_.ready(local_base_+local_(third_a).sp_row+r);
       if(!ready || *ready>issue_start)return false;
     }
     const auto bank=config_.scratchpad_bank_resources.at(drow/bank_rows);
@@ -680,19 +689,18 @@ private:
       return false;
     const auto &feed=*pair_feed_;
     const auto full=[&](std::uint64_t p){return (p>>48)==dim_ && ((p>>32)&65535)==dim_;};
-    const auto output=std::uint32_t(last_preload_output_);
     if (last_preload_source_!=feed.weights || !full(last_preload_source_) ||
-        !full(last_preload_output_) || (output>>29)!=4 ||
-        !full(a) || !full(b) || std::uint32_t(a)>=scratchpad_rows_ ||
-        std::uint32_t(b)!=0xffffffffu ||
+        !full(last_preload_output_) || !acc_overwrite(last_preload_output_) ||
+        !full(a) || !full(b) || !in_scratchpad(a) ||
+        !local_(b).garbage ||
         feed.consumed<feed.start || *command.occupancy>feed.consumed-feed.start ||
         *command.latency>feed.consumed-feed.start)
       return false;
     // A and D share a physical SRAM read arbiter within a bank. The current
     // conservative reservation cannot grant two distinct reads there per row.
     const auto bank_rows=config_.scratchpad_bank_rows;
-    const auto weight_row=std::uint32_t(feed.weights),a_row=std::uint32_t(feed.a);
-    if (!bank_rows || std::uint32_t(feed.b)!=0xffffffffu ||
+    const auto weight_row=local_(feed.weights).sp_row,a_row=local_(feed.a).sp_row;
+    if (!bank_rows || !local_(feed.b).garbage || !in_scratchpad(feed.weights) || !in_scratchpad(feed.a) ||
         weight_row/bank_rows==a_row/bank_rows ||
         weight_row%bank_rows+dim_>bank_rows || a_row%bank_rows+dim_>bank_rows)
       return false;
@@ -703,7 +711,7 @@ private:
         engine_.issue_frontier().value_or(std::numeric_limits<Cycle>::max()),feed.next_issue});
     if (issue_start>feed.start || *config_.issue_occupancy>feed.start-issue_start ||
         *config_.issue_latency>feed.start-issue_start-*config_.issue_occupancy) return false;
-    const auto offset=output&0x1fffffffu;
+    const auto offset=local_(last_preload_output_).acc_row;
     if (std::uint64_t(offset)+dim_>accumulator_rows_) return false;
     for (std::uint32_t row=0;row<dim_;++row) {
       const auto output_ready=engine_.last_use(local_base_+scratchpad_rows_+offset+row);
@@ -713,9 +721,9 @@ private:
       const auto ready=engine_.ready(value);
       if (!ready || *ready>issue_start) return false;
     }
-    if (std::uint64_t(std::uint32_t(a))+dim_>scratchpad_rows_) return false;
+    if (std::uint64_t(local_(a).sp_row)+dim_>scratchpad_rows_) return false;
     for (std::uint32_t row=0;row<dim_;++row) {
-      const auto ready=engine_.ready(local_base_+std::uint32_t(a)+row);
+      const auto ready=engine_.ready(local_base_+local_(a).sp_row+row);
       if (!ready || *ready>issue_start) return false;
     }
     // Preview preserves queue ownership if the conservative fallback is used.

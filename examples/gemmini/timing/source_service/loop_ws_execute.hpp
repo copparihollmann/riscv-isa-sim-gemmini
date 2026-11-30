@@ -1,5 +1,6 @@
 #ifndef GEMMINI_LOOP_WS_EXECUTE_HPP
 #define GEMMINI_LOOP_WS_EXECUTE_HPP
+#include "local_address.hpp"
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
@@ -49,8 +50,8 @@ class LoopWsExecute {
    const auto a_address=r.a_start+(i_*r.max_k+k_)*16;
    const auto b_address=r.b_end-r.max_k*r.max_j*16+(k_*r.max_j+j_)*16;
    const auto c_address=0x80000000u|((r.accumulate||k_!=0)?0x40000000u:0u)|(r.c_start+(i_*r.max_j+j_)*16);
-   if(state_==State::pre)return Packet{6,pack(i_==0?b_address:0xffffffffu,br,bc),pack(c_address,ar,bc),r.origin,r.loop_id,i_,j_,k_};
-   return Packet{i_==0?4u:5u,pack(a_address,ar,ac),pack(0xffffffffu,16,16),r.origin,r.loop_id,i_,j_,k_};
+   if(state_==State::pre)return Packet{6,pack(i_==0?b_address:garbage_local_address,br,bc),pack(c_address,ar,bc),r.origin,r.loop_id,i_,j_,k_};
+   return Packet{i_==0?4u:5u,pack(a_address,ar,ac),pack(garbage_local_address,16,16),r.origin,r.loop_id,i_,j_,k_};
  }
  std::optional<Packet>edge(Cycle at,bool downstream_ready,const Progress&p){
    if(last_edge_&&at<=*last_edge_)throw std::logic_error("loop EX edge repeated or reversed");
