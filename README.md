@@ -9,6 +9,13 @@ This fork adds an optional timing observer and Gemmini provider. See the
 and [development checks](timing/DEVELOPMENT.md) for source verification and
 native tests. These additions preserve functional instruction execution.
 
+[`examples/gemmini`](examples/gemmini/README.md) builds the annotated Gemmini
+install in one command (`examples/gemmini/build.py`: Spike, the vendored
+`libgemmini.so` from `ucb-bar/libgemmini` `ea8f7ed7` with RTL local-address
+decoding, and the timing provider) and derives its calibrated model
+(`examples/gemmini/make_model.py ... request=10`: cold caches under `+loadmem`,
+separate DRAM read/write channels, Rocket's multiplier and subword load bypass).
+
 Spike, the RISC-V ISA Simulator, implements a functional model of one or more
 RISC-V harts.  It is named after the golden spike used to celebrate the
 completion of the US transcontinental railway.

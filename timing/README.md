@@ -43,8 +43,10 @@ loaded. Every loaded library digest, **in load order**, must match `libraries` i
 the selected model. The Gemmini provider and pinned U250 facts live in this
 simulator repository under `examples/gemmini/timing`. The unannotated Phase 1
 baseline packaging is alongside it in `examples/gemmini/functional_baseline`.
-Generic source packaging, provider builds and calibration live in Merlin's
-standalone `merlin-timing` package. The target exporter calls that shared package;
+Generic provider bundling lives in Merlin's standalone `merlin-timing`
+package; `examples/gemmini/build.py` builds the Gemmini install and
+`examples/gemmini/make_model.py` derives its calibrated model. The target
+exporter calls that shared package;
 exported bundles build independently using its canonical standard-library helper.
 Neither route depends on the OOT compiler repository. Phase 1 produces that
 compiler independently; simulator sources and selfchecks are operator inputs.
