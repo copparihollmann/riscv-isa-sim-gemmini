@@ -950,6 +950,14 @@ public:
     else { unknown("CPU issue resource is unspecified"); latency.reset(); }
     if (cost.resource) demands.push_back({*cost.resource, 1, cost.occupancy});
     latency = sum(latency, data.latency);
+    // Rocket bypasses aligned word/doubleword load data from the D-cache
+    // response (fastLoadWord); byte/halfword loads take the slow sign-extension
+    // path, one more cycle before a dependent executes (fastLoadByte=false).
+    if (std::string(decoded.kind) == CpuKinds::load && accesses.size() == 1 && accesses.front().bytes < 4)
+      if (const auto slow = model.cycles("cpu.load.subword_bypass_cycles")) {
+        latency = sum(latency, *slow);
+        add_feature("cpu.load.subword", 1);
+      }
     if (decoded.branch) {
       const bool taken = next_pc != pc + instruction_bytes;
       add_feature(taken ? "cpu.branch_taken" : "cpu.branch_not_taken", 1);
