@@ -40,7 +40,7 @@ provider, against this fork's own Spike headers (`riscv/`, `fesvr/`,
 `softfloat/` and the configured build's `config.h`):
 
 ```
-c++ -std=c++17 -O3 -fPIC -shared -I<fork> -I<build> gemmini.cc -o libgemmini.so
+c++ -std=c++17 -O3 -fPIC -shared -ffile-prefix-map=<fork>=. -I<fork> -I<build> gemmini.cc -o libgemmini.so
 ```
 
 The upstream `Makefile` (which builds against an installed `$RISCV`) is kept

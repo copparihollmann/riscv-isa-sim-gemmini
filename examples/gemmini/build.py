@@ -62,8 +62,9 @@ def build_libgemmini(build: Path, cxx: str, env: dict) -> Path:
     """The functional model, against this fork's headers and the configured build's config.h."""
     output = build / "libgemmini.so"
     staged = build / ".libgemmini.so.tmp"
-    subprocess.run([cxx, "-std=c++17", "-O3", "-fPIC", "-shared", f"-I{ROOT}", f"-I{build}",
-                    str(LIBGEMMINI / "gemmini.cc"), "-o", str(staged)], env=env, check=True, timeout=600)
+    # The prefix map keeps assert() paths, and so the library's bytes, independent of the checkout path.
+    subprocess.run([cxx, "-std=c++17", "-O3", "-fPIC", "-shared", f"-ffile-prefix-map={ROOT}=.", f"-I{ROOT}",
+                    f"-I{build}", str(LIBGEMMINI / "gemmini.cc"), "-o", str(staged)], env=env, check=True, timeout=600)
     os.replace(staged, output)
     return output
 
