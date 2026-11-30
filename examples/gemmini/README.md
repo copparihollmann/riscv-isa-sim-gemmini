@@ -5,9 +5,22 @@ One source branch carries both execution routes:
 | Route | Entry point | Contents |
 | --- | --- | --- |
 | Phase 1 functional execution | `functional_baseline/export.py` | Packages pinned pristine Spike and the unchanged public functional extension. No timing observer or provider is included in its runtime. |
-| Optional annotated execution | `../../timing/build.py` and `timing/export_config.py` | Builds the generic observer-enabled Spike core and a separate primitive-command observer. Models, prices and per-execution counter bindings are selected explicitly. |
+| Optional annotated execution | `build.py` (runs `../../timing/build.py`, builds `libgemmini/` and `timing/export_source_service.py`'s provider) | Builds the generic observer-enabled Spike core, the vendored functional model and a separate primitive-command observer. Models, prices and per-execution counter bindings are selected explicitly. |
 
-The build command from the repository root is `python3 timing/build.py`.
+The annotated install Merlin loads (`spike`, `libgemmini.so`,
+`libtiming_provider.so`, `model.json`) comes from one command:
+
+```sh
+python3 examples/gemmini/build.py --build-dir /path/outside/checkout \
+  --install-dir /path/to/install --base-model /path/to/model.json \
+  [--boost /path/to/boost/usr] [--merlin-timing /path/to/merlin-timing/src]
+```
+
+`--base-model` rebinds that model to the build (feature-engine and library
+digests only). `build-info.json` in the install records every file's sha256.
+`compare_estimates.py --before A --after B ROOT...` reruns kept Merlin jobs on
+two installs and reports whether each timing report is identical. The Spike
+core alone still builds with `python3 timing/build.py`.
 See [the baseline instructions](functional_baseline/README.md),
 [the observer instructions](timing/README.md), and
 [the generic timing API](../../timing/README.md).
@@ -15,8 +28,10 @@ See [the baseline instructions](functional_baseline/README.md),
 The functional receiver follows the selected board: public `libgemmini`
 `ea8f7ed7afd68e001fb06ddccad9a023c990961d` for the stock U250 archive, or
 `5b1254a7dc72f757442280e7f28ef30542c78533` for the 30 MHz archive. Source
-packaging verifies the selected revision and parameter/header bytes; it does
-not maintain another receiver.
+packaging verifies the selected revision and parameter/header bytes. The
+annotated install instead loads `libgemmini/`, a vendored copy of
+`ea8f7ed7` with RTL local-address decoding (see `libgemmini/README.md`);
+plain Spike accepts the same library.
 The Spike base `9c190a07c6838f6392bafa4ad83acea462c7f759` is Chipyard's pinned
 Spike revision. The newer Chipyard checkout also selects this public extension;
 the older 30 MHz checkout selects `5b1254a7dc72f757442280e7f28ef30542c78533`
