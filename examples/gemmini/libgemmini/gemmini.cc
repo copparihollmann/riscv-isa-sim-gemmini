@@ -6,6 +6,23 @@
 #include <assert.h>
 #include <math.h>
 
+// RTL-faithful local addresses (gemmini LocalAddr.scala): the RTL decodes only the data bits of a local
+// address (spAddrBits/accAddrBits wide) and treats an address as garbage (a no-op operand or output) when
+// is_acc_addr, accumulate and read_full_acc_row are set and every data bit and the garbage bit are set.
+namespace {
+constexpr uint32_t local_sp_rows = BANK_NUM * BANK_ROWS;
+constexpr uint32_t local_ceil_log2(uint32_t v) { uint32_t b = 0; while ((1u << b) < v) ++b; return b; }
+constexpr uint32_t local_max_bits = local_ceil_log2(local_sp_rows) > local_ceil_log2(ACC_ROWS) ?
+    local_ceil_log2(local_sp_rows) : local_ceil_log2(ACC_ROWS);
+constexpr uint32_t local_data_mask = (1u << local_max_bits) - 1;
+constexpr uint32_t local_garbage_mask = (local_data_mask << 1) | 1;  // data bits plus the garbage bit
+inline bool local_is_garbage(uint32_t a) { return (a >> 29) == 7 && (a & local_garbage_mask) == local_garbage_mask; }
+inline uint32_t local_data(uint32_t a) { return a & local_data_mask; }
+inline size_t sp_row(size_t r) { return r % local_sp_rows; }
+inline size_t acc_row(size_t r) { return r % ACC_ROWS; }
+}
+
+
 using namespace std;
 
 REGISTER_EXTENSION(gemmini, []() { return new gemmini_t; })
@@ -119,7 +136,7 @@ void gemmini_t::write_to_dram(reg_t addr, T data) {
 void gemmini_t::mvin(reg_t dram_addr, reg_t sp_addr, int state_id) {
   bool const accumulator = (sp_addr >> 31) & 0x1;
   bool const accumulate = (sp_addr >> 30) & 0x1;
-  auto const base_row_addr = (sp_addr & 0x1FFFFFFF); // Strip accumulator addressing bits [31:29]
+  auto const base_row_addr = local_data(sp_addr);
   auto const cols = (sp_addr >> addr_len) & 0xFFFF;
   auto const rows = (sp_addr >> (addr_len + 16)) & 0xFFFF;
 
@@ -175,9 +192,9 @@ void gemmini_t::mvin(reg_t dram_addr, reg_t sp_addr, int state_id) {
             }
 
             if (accumulate) {
-              gemmini_state.accumulator.at(spad_row - pixel).at(spad_col + pixel*cols) += value;
+              gemmini_state.accumulator.at(acc_row(spad_row - pixel)).at(spad_col + pixel*cols) += value;
             } else {
-              gemmini_state.accumulator.at(spad_row - pixel).at(spad_col + pixel*cols) = value;
+              gemmini_state.accumulator.at(acc_row(spad_row - pixel)).at(spad_col + pixel*cols) = value;
             }
 
 #ifdef ELEM_T_IS_FLOAT
@@ -203,7 +220,7 @@ void gemmini_t::mvin(reg_t dram_addr, reg_t sp_addr, int state_id) {
 #endif
             }
 
-            gemmini_state.spad.at(spad_row - pixel).at(spad_col + pixel * cols) = value;
+            gemmini_state.spad.at(sp_row(spad_row - pixel)).at(spad_col + pixel * cols) = value;
 
 #ifdef ELEM_T_IS_FLOAT
             dprintf("%f ", gemmini_state.spad.at(spad_row).at(spad_col));
@@ -221,7 +238,7 @@ void gemmini_t::mvout(reg_t dram_addr, reg_t sp_addr) {
   bool const accumulator = (sp_addr >> 31) & 0x1;
   bool const full = (sp_addr >> 29) & 0x1;
   auto const norm_cmd = static_cast<gemmini_state_t::NormCmd>((sp_addr >> 26) & 0x7);
-  auto const base_row_addr = (sp_addr & 0x3FFFFFF); // Strip accumulator addressing bits [31:26]
+  auto const base_row_addr = local_data(sp_addr);
   auto const cols = (sp_addr >> addr_len) & 0xFFFF;
   auto const rows = (sp_addr >> (addr_len + 16)) & 0xFFFF;
 
@@ -243,7 +260,7 @@ void gemmini_t::mvout(reg_t dram_addr, reg_t sp_addr) {
         const auto n_cmd = is_last ? norm_cmd : non_terminating_norm_cmd(norm_cmd);
 
         should_write = apply_norm(
-            &gemmini_state.accumulator.at(spad_row).at(0),
+            &gemmini_state.accumulator.at(acc_row(spad_row)).at(0),
             len, n_cmd);
       }
 
@@ -256,7 +273,7 @@ void gemmini_t::mvout(reg_t dram_addr, reg_t sp_addr) {
         const size_t spad_row = base_row_addr + block*block_stride + i;
 
         if (accumulator) { // Apply shift and activation when moving out of accumulator
-          acc_t acc_value = gemmini_state.accumulator.at(spad_row).at(spad_col);
+          acc_t acc_value = gemmini_state.accumulator.at(acc_row(spad_row)).at(spad_col);
           acc_value = apply_pre_activation_acc(acc_value);
 
           auto shifted = acc_scale(acc_value, gemmini_state.acc_shift);
@@ -285,7 +302,7 @@ void gemmini_t::mvout(reg_t dram_addr, reg_t sp_addr) {
 
         } else { // Scratchpad, write to DRAM directly
           auto const dram_byte_addr = dram_row_addr + j*sizeof(elem_t);
-          elem_t value = gemmini_state.spad.at(spad_row).at(spad_col);
+          elem_t value = gemmini_state.spad.at(sp_row(spad_row)).at(spad_col);
 
 #ifdef ELEM_T_IS_FLOAT
           write_to_dram<elem_t_bits>(dram_byte_addr, elem_t_to_elem_t_bits(value));
@@ -537,7 +554,7 @@ void gemmini_t::compute(reg_t a_addr, reg_t bd_addr, bool preload) {
     for (size_t i = 0; i < DIM; i++) {
       for (size_t j = 0; j < DIM; j++) {
         // TODO: Handle preloads from accumulator, values are shifted and activated before preload
-        if (~gemmini_state.preload_sp_addr != 0) {
+        if (!local_is_garbage(gemmini_state.preload_sp_addr)) {
           assert(((gemmini_state.preload_sp_addr >> 30) & 0b11) == 0); // Preloads from accumulator not supported
         }
 
@@ -549,8 +566,8 @@ void gemmini_t::compute(reg_t a_addr, reg_t bd_addr, bool preload) {
         // In OS mode, pe_state stores the accumulator values
         // In WS mode, pe_state stores the persistent weight matrix
         if (i < gemmini_state.preload_rows && j < gemmini_state.preload_cols) {
-          auto preload_value = (~gemmini_state.preload_sp_addr == 0) ? 0 :
-                  gemmini_state.spad.at(gemmini_state.preload_sp_addr + r).at(c);
+          auto preload_value = local_is_garbage(gemmini_state.preload_sp_addr) ? 0 :
+                  gemmini_state.spad.at(sp_row(local_data(gemmini_state.preload_sp_addr) + r)).at(c);
           gemmini_state.pe_state.at(i).at(j) = preload_value;
         } else {
           gemmini_state.pe_state.at(i).at(j) = 0;
@@ -573,7 +590,7 @@ void gemmini_t::compute(reg_t a_addr, reg_t bd_addr, bool preload) {
   for (size_t i = 0; i < DIM; ++i) {
     for (size_t j = 0; j < DIM; ++j) {
       if (i < bd_rows && j < bd_cols) {
-        results.at(i).at(j) = (~bd_addr_real == 0) ? 0 : gemmini_state.spad.at(bd_addr_real + i).at(j);
+        results.at(i).at(j) = local_is_garbage(bd_addr_real) ? 0 : gemmini_state.spad.at(sp_row(local_data(bd_addr_real) + i)).at(j);
       } else {
         results.at(i).at(j) = 0;
       }
@@ -584,11 +601,11 @@ void gemmini_t::compute(reg_t a_addr, reg_t bd_addr, bool preload) {
     for (size_t j = 0; j < DIM; ++j) {
       for (size_t k = 0; k < DIM; ++k) {
         elem_t a;
-        if (~a_addr_real != 0) {
+        if (!local_is_garbage(a_addr_real)) {
             const size_t r = gemmini_state.a_stride * (gemmini_state.a_transpose ? k : i);
             const size_t c = gemmini_state.a_transpose ? i : k;
 
-            a = i < a_rows && k < a_cols ? gemmini_state.spad.at(a_addr_real + r).at(c) : 0;
+            a = i < a_rows && k < a_cols ? gemmini_state.spad.at(sp_row(local_data(a_addr_real) + r)).at(c) : 0;
         }
 
         if (gemmini_state.mode == gemmini_state_t::WS) {
@@ -598,11 +615,11 @@ void gemmini_t::compute(reg_t a_addr, reg_t bd_addr, bool preload) {
 #pragma GCC diagnostic pop
         } else {
           elem_t b = 0;
-          if (~bd_addr_real != 0) {
+          if (!local_is_garbage(bd_addr_real)) {
             const size_t r = gemmini_state.b_transpose ? j : k;
             const size_t c = gemmini_state.b_transpose ? k : j;
 
-            b = k < bd_rows && j < bd_cols ? gemmini_state.spad.at(bd_addr_real + r).at(c) : 0;
+            b = k < bd_rows && j < bd_cols ? gemmini_state.spad.at(sp_row(local_data(bd_addr_real) + r)).at(c) : 0;
           }
 
           gemmini_state.pe_state.at(i).at(j) += a * b;
@@ -624,10 +641,10 @@ void gemmini_t::compute(reg_t a_addr, reg_t bd_addr, bool preload) {
   }
 
   // Write results
-  if (~gemmini_state.output_sp_addr != 0) {
+  if (!local_is_garbage(gemmini_state.output_sp_addr)) {
     bool const acc = (gemmini_state.output_sp_addr >> 31) & 0x1;
     bool const acc_accum = (gemmini_state.output_sp_addr >> 30) & 0x1;
-    auto const base_sp_addr = gemmini_state.output_sp_addr & 0x1FFFFFFF;
+    auto const base_sp_addr = local_data(gemmini_state.output_sp_addr);
     dprintf("GEMMINI: compute - writing results to addr 0x%08x, :\n", gemmini_state.output_sp_addr);
 
     for (size_t i = 0; i < gemmini_state.output_rows; ++i) {
@@ -639,26 +656,26 @@ void gemmini_t::compute(reg_t a_addr, reg_t bd_addr, bool preload) {
                   sys_shift(value, 0);
 
           if (acc_accum) {
-            gemmini_state.accumulator.at(base_sp_addr + gemmini_state.c_stride * i).at(j) += value;
+            gemmini_state.accumulator.at(acc_row(base_sp_addr + gemmini_state.c_stride * i)).at(j) += value;
           } else { // Overwrite
-            gemmini_state.accumulator.at(base_sp_addr + gemmini_state.c_stride * i).at(j) = value;
+            gemmini_state.accumulator.at(acc_row(base_sp_addr + gemmini_state.c_stride * i)).at(j) = value;
           }
 
 #ifdef ELEM_T_IS_FLOAT
-          dprintf("%f ", gemmini_state.accumulator.at(base_sp_addr + gemmini_state.c_stride * i).at(j));
+          dprintf("%f ", gemmini_state.accumulator.at(acc_row(base_sp_addr + gemmini_state.c_stride * i)).at(j));
 #else
-          dprintf("%d ", gemmini_state.accumulator.at(base_sp_addr + gemmini_state.c_stride * i).at(j));
+          dprintf("%d ", gemmini_state.accumulator.at(acc_row(base_sp_addr + gemmini_state.c_stride * i)).at(j));
 #endif
         } else { // Move to scratchpad, apply activation along the way
           elem_t shifted = gemmini_state.mode == gemmini_state_t::OS ?
                              sys_shift(value, gemmini_state.sys_shift) :
                              sys_shift(value, 0);
           elem_t activated = apply_activation_sys(shifted);
-          gemmini_state.spad.at(base_sp_addr + gemmini_state.c_stride * i).at(j) = activated;
+          gemmini_state.spad.at(sp_row(base_sp_addr + gemmini_state.c_stride * i)).at(j) = activated;
 #ifdef ELEM_T_IS_FLOAT
-          dprintf("%f ", gemmini_state.spad.at(base_sp_addr + gemmini_state.c_stride * i).at(j));
+          dprintf("%f ", gemmini_state.spad.at(sp_row(base_sp_addr + gemmini_state.c_stride * i)).at(j));
 #else
-          dprintf("%d ", gemmini_state.spad.at(base_sp_addr + gemmini_state.c_stride * i).at(j));
+          dprintf("%d ", gemmini_state.spad.at(sp_row(base_sp_addr + gemmini_state.c_stride * i)).at(j));
 #endif
         }
       }

@@ -19,7 +19,19 @@ same commands but never changes what this library computes.
 ## Local changes
 
 Every change on top of the upstream commit is a separate commit in this fork's
-history touching only this directory. None yet.
+history touching only this directory:
+
+1. RTL local-address decoding. Upstream decodes Gemmini local addresses
+   differently from the RTL (`gemmini/LocalAddr.scala`): it treats only
+   `0xFFFFFFFF` as the garbage (no-op) address, and it indexes rows with the low
+   29 (or 26) bits. The RTL reads rows only from the `data` field (scratchpad rows
+   from `data[13:0]`, accumulator rows from `data[9:0]` in this configuration) and
+   treats an address as garbage when `is_acc && accumulate && read_full &&
+   data.andR && garbage_bit`. Upstream therefore crashes on addresses the RTL
+   accepts (for example `0xE0007FFF`, `0xE3FFFFFF`, accumulator rows with bit 10
+   set, scratchpad addresses with garbage-field bits set). The change adds
+   `local_is_garbage`, `local_data`, `sp_row` and `acc_row` and uses them in
+   `mvin`, `mvout` and `compute`; pooling is unchanged.
 
 ## Building
 
