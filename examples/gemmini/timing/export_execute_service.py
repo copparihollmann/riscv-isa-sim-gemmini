@@ -9,12 +9,12 @@ from pathlib import Path
 
 from merlin_timing import provider_bundle as B
 
-LEGACY_BRIDGE = "fc4f69d6fbfc70790efd686ad4001d96712cb547f6a47cc3e3a54d50180e55e5"
-CURRENT_BRIDGE = "57e487bf4e0385348e5f931d606dc836f2f28f52e78aadf3bc2779807a5caeef"
+# The reviewed original bridge (plain provider symbol names).
+REVIEWED_BRIDGE = "baf980e6619c7dc5813d78d465b76fdec3bef2b690974c11a3e597eb3acfb157"
 
 
 def specialize_bridge(raw):
-    if hashlib.sha256(raw).hexdigest() not in (LEGACY_BRIDGE, CURRENT_BRIDGE):
+    if hashlib.sha256(raw).hexdigest() != REVIEWED_BRIDGE:
         raise ValueError(
             "row-service specialization requires the exact reviewed legacy bridge"
         )

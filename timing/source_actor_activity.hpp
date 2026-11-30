@@ -16,7 +16,7 @@ namespace spike_timing {
 // pending edges. Prefix actors survive the ROI boundary for exact clipping.
 class SourceActorActivity {
 public:
- using Cycle=std::uint64_t;using Role=SourceActorRoleV1;
+ using Cycle=std::uint64_t;using Role=SourceActorRole;
  static constexpr std::size_t N=std::size_t(Role::count);
  struct Row{const char*name;const char*meaning;std::uint64_t active=0,units=0,peak=0,starts=0;std::int64_t live=0;bool covered=false;std::uint64_t capacity=0;};
  struct Pair{std::size_t left,right;std::uint64_t active=0;};

@@ -4,14 +4,14 @@
 #include <cassert>
 using namespace gemmini_annotated_spike;
 using A=spike_timing::SourceActorActivity;
-using R=spike_timing::SourceActorRoleV1;
+using R=spike_timing::SourceActorRole;
 struct Observation {std::vector<std::uint64_t>requests,finished;A activity;};
 Observation run(bool diagnostic,bool multi){
  using Q=merlin_timing::PostedTimeline;Q q({65536,65536,1000000});
  PostedRegisteredTransport a(q,{{2,false},{2,false}}),d(q,{{2,false},{2,false}});
  PostedOneBeatWriter one(q,a,d);PostedFullPacketWriter full(q,a,d,40);
  Observation out;out.activity.begin(0);
- spike_timing::SourceActorSinkV1 sink;sink.opaque=&out.activity;
+ spike_timing::SourceActorSink sink;sink.opaque=&out.activity;
  sink.role=[](void*p,R r,std::uint64_t capacity){static_cast<A*>(p)->role(r,capacity);};
  sink.edge=[](void*p,R r,std::uint64_t id,std::uint64_t at,bool begin){static_cast<A*>(p)->edge(r,id,at,begin);};
  if(diagnostic){sink.role(sink.opaque,R::writer_state,1);sink.role(sink.opaque,R::writer_slot,16);one.source_actors(sink);full.source_actors(sink);}

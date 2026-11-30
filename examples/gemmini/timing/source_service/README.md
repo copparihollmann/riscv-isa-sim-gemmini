@@ -85,7 +85,7 @@ Unsupported source geometry also preserves the normal UNKNOWN/unresolved reason.
 ### Optional posted source timeline
 
 `diagnostics.posted_source_timeline.enabled` selects the separate
-`spike_timing_create_posted_provider_v1` factory when the observer and this bundle
+`spike_timing_create_posted_provider` factory when the observer and this bundle
 both provide it. It requires an exact counter-PC scope and
 `diagnostics.stop_after_selected_scope.enabled`. The original factory, provider
 and profiles retain their existing behavior.
@@ -344,10 +344,10 @@ shared-D queue accepts. S4 then publishes only useful-byte/cache dependencies;
 writer source credit releases independently at the later client D-ACK. This
 conditional route requires an explicit no-external-BankedStore-stall premise.
 Its limited retained bypass history never grants broader cache/coherence
-qualification. The V1 side channel keeps private-cache coherent handoffs
-refused, including when a newer service is installed.
+qualification. Without the selected cache-bank path the typed write service keeps
+private-cache coherent handoffs refused.
 
-`source_masked_probe_sinkc=1` selects an additional V2 side channel. It admits
+`source_masked_probe_sinkc=1` selects the cache-bank path of that service. It admits
 at most one explicitly selected private probe with its own busy interval and
 first/last C-response readiness. Incoming data uses SinkC's Queue1, not an
 extra demand cache lookup. MSHR's registered `w_pprobeack` releases SourceD
@@ -364,7 +364,7 @@ or whole-SoC timing qualification. All existing prices remain unchanged.
 
 ### Conditional full-packet raw accumulator writer
 
-`source_full_raw_packet_readout=1` uses a separate optional V3 full-packet
+`source_full_raw_packet_readout=1` uses the separate optional full-packet
 service. Original aligned PutFull16/32/64 packets retain one Directory/MSHR
 request, one coherent probe and one D acknowledgement. Splitting a four-beat
 packet into four independently priced writes is not equivalent. The selected
@@ -401,9 +401,9 @@ Full-width multiblock readout and widths above64 columns remain unsupported.
 
 ### Opt-in cold output writes
 
-`source_cold_write_misses` uses the optional native `ColdWriteServiceV4` ABI.
+`source_cold_write_misses` uses the optional native `ColdWriteService` ABI.
 The native owner previews and checks the exact selected replacement allocation;
-old V1/V2/V3 services retain their resident-only admission rules. Full cache-line
+the typed write and full-packet services retain their resident-only admission rules. Full cache-line
 PutFull requests use permission-only AcquirePerm; subline writes use AcquireBlock
 and one real line fill. The consumer models SourceA/Cork/SinkD/SourceE finite
 queues, ten ordinary demand MSHRs (not the two reserved nested MSHRs), eight Cork
@@ -422,7 +422,7 @@ model does not imply the deployed FireSim memory model is identical.
 
 `diagnostics.source_actor_activity.enabled` enables observation-only lifetime
 capture in a matching observer/provider build. It requires an exact original
-counter-PC scope and the optional `spike_timing_provider_source_actors_v1` ABI.
+counter-PC scope and the optional `spike_timing_provider_source_actors` ABI.
 `max_pending` bounds open actor identities and pending endpoints (default 65,536).
 The capture tracks prefix actors across scope opening, clips unions to the
 selected counter window, and discards completed histories at committed CPU-start
@@ -448,7 +448,7 @@ AccumulatorMem actor using the existing bank geometry. It models per-row
 RMW/read exclusion and registered write hazards, with Execute priority over
 DMA. The existing mesh result envelope remains selected independently.
 
-`source_masked_packet_readout=1` uses the V8 native packet interface for full,
+`source_masked_packet_readout=1` uses the native masked packet interface for full,
 partial, raw, i8 and pooled writes through one StreamWriter/SinkA/SourceD owner.
 Every original packet retains its size, beat masks, useful interval and one
 ACK. Partial packets read every original beat at S1; zero-mask beats still

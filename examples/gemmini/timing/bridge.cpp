@@ -392,7 +392,7 @@ private:
 };
 } // namespace
 
-extern "C" spike_timing::TargetProvider *spike_timing_create_provider_v1(spike_timing::Services *services) {
+extern "C" spike_timing::TargetProvider *spike_timing_create_provider(spike_timing::Services *services) {
   if (!services) return nullptr;
   try {
     auto h = hardware(*services);
@@ -410,7 +410,7 @@ extern "C" spike_timing::TargetProvider *spike_timing_create_provider_v1(spike_t
 }
 
 extern "C" spike_timing::FeatureObservationStatus
-spike_timing_provider_feature_observation_v1(const spike_timing::TargetProvider *provider) {
+spike_timing_provider_feature_observation(const spike_timing::TargetProvider *provider) {
   const auto selected = dynamic_cast<const Provider *>(provider);
   if (!selected) return {false, {"feature observation belongs to a different provider"}};
   return selected->feature_status();

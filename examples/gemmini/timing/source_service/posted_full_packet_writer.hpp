@@ -14,8 +14,8 @@ class PostedFullPacketWriter {
  // row-major block order. Only the last block has store_en and starts TL work.
  struct Block{std::uint64_t owner;std::size_t index,count;};
  private:
- std::optional<spike_timing::SourceActorSinkV1>actor_sink_;
- void actor(spike_timing::SourceActorRoleV1 role,std::uint64_t id,Cycle at,bool begin){if(actor_sink_)actor_sink_->edge(actor_sink_->opaque,role,id,at,begin);}
+ std::optional<spike_timing::SourceActorSink>actor_sink_;
+ void actor(spike_timing::SourceActorRole role,std::uint64_t id,Cycle at,bool begin){if(actor_sink_)actor_sink_->edge(actor_sink_->opaque,role,id,at,begin);}
  struct Packet{Memory memory;Token captured,done,d_accepted;std::vector<Token>data,popped;std::size_t beats;std::shared_ptr<Packet>next;std::uint64_t row_actor=0;std::function<void(Cycle)>idle{};std::optional<Block>block{};};
  Q&q_;PostedRegisteredTransport&shared_a_,&shared_d_;PostedRegisteredTransport local_a_,local_d_;
  std::size_t live_=0,peak_=0,payload_live_=0,payload_peak_=0,payload_capacity_;
@@ -38,13 +38,13 @@ class PostedFullPacketWriter {
      }
      collecting_.reset();
    }else if(collecting_){q_.fail("StreamWriter row interrupted its block register owner");return;}
-   busy_=true;for(auto x=p;x;x=x->next)x->row_actor=p->captured.id;actor(spike_timing::SourceActorRoleV1::writer_state,p->captured.id,at,true);q_.complete(p->captured);q_.post(at+1,{},[this,p](auto&,auto t){issue(p,0,t);},Q::Kind::source_arrival);
+   busy_=true;for(auto x=p;x;x=x->next)x->row_actor=p->captured.id;actor(spike_timing::SourceActorRole::writer_state,p->captured.id,at,true);q_.complete(p->captured);q_.post(at+1,{},[this,p](auto&,auto t){issue(p,0,t);},Q::Kind::source_arrival);
  }
  void enqueue(std::shared_ptr<Packet>p,Cycle at){
    q_.post(std::max(at,q_.now()),{},[this,p](auto&,auto t){if(busy_){if(waiting_.size()>=16){q_.fail("full writer request custody bound");return;}waiting_.push_back(p);}else capture(p,t);},Q::Kind::source_arrival);
  }
  void acknowledge(std::shared_ptr<Packet>p,Cycle at){
-   if(!live_){q_.fail("full writer xactBusy underflow");return;}--live_;actor(spike_timing::SourceActorRoleV1::writer_slot,p->captured.id,at,false);q_.complete(p->done);
+   if(!live_){q_.fail("full writer xactBusy underflow");return;}--live_;actor(spike_timing::SourceActorRole::writer_slot,p->captured.id,at,false);q_.complete(p->done);
    if(credit_wait_){auto pending=std::move(credit_wait_);credit_wait_.reset();q_.post(at+1,{},[this,pending](auto&,auto t){issue(pending,0,t);},Q::Kind::source_arrival);}
  }
  void sink(std::shared_ptr<Packet>p,std::size_t beat,Token consumed,Cycle at){
@@ -68,7 +68,7 @@ class PostedFullPacketWriter {
    if(!beat&&live_==16){if(credit_wait_){q_.fail("multiple full writer state registers");return;}credit_wait_=p;return;}
    // Source allocation is held while the first untranslated beat is pending;
    // no later packet can bypass this one open writer state register.
-   if(!beat){++live_;actor(spike_timing::SourceActorRoleV1::writer_slot,p->captured.id,at,true);peak_=std::max(peak_,live_);}
+   if(!beat){++live_;actor(spike_timing::SourceActorRole::writer_slot,p->captured.id,at,true);peak_=std::max(peak_,live_);}
    auto entered=local_a_.push([this,p,beat](Cycle at,Token consumed){
      auto shared=shared_a_.push([this,p,beat](Cycle t,Token consumed){sink(p,beat,consumed,t);},at);
      q_.post(at,{shared},[consumed](auto&q,auto){q.complete(consumed);},Q::Kind::source_arrival);
@@ -78,11 +78,11 @@ class PostedFullPacketWriter {
      else if(p->next)q_.post(t+1,{},[this,next=p->next](auto&,auto now){issue(next,0,now);},Q::Kind::source_arrival);
      // state_machine_ready_for_req is combinational on the final A fire:
      // a following row may capture on THIS edge; its first A is next cycle.
-     else{actor(spike_timing::SourceActorRoleV1::writer_state,p->row_actor,t,false);if(p->idle)p->idle(t);busy_=false;next(t);}
+     else{actor(spike_timing::SourceActorRole::writer_state,p->row_actor,t,false);if(p->idle)p->idle(t);busy_=false;next(t);}
    },Q::Kind::source_arrival);
  }
  public:
- void source_actors(const spike_timing::SourceActorSinkV1&sink){actor_sink_=sink;}
+ void source_actors(const spike_timing::SourceActorSink&sink){actor_sink_=sink;}
  PostedFullPacketWriter(Q&q,PostedRegisteredTransport&a,PostedRegisteredTransport&d,std::size_t payload_capacity):q_(q),shared_a_(a),shared_d_(d),
    local_a_(q,{{1,true},{1,true},{2,false}}),local_d_(q,{{2,false}}),payload_capacity_(payload_capacity){
    if(!payload_capacity||payload_capacity>4096)throw std::invalid_argument("full writer requires bounded actual SinkA payload capacity");
@@ -124,8 +124,8 @@ class PostedFullPacketSourceD {
  using Read=std::function<void(std::size_t,Cycle,Token,Token)>;
  using Done=std::function<void(Cycle)>;
  private:
- std::optional<spike_timing::SourceActorSinkV1>actor_sink_;
- void actor(spike_timing::SourceActorRoleV1 role,std::uint64_t id,Cycle at,bool begin){if(actor_sink_)actor_sink_->edge(actor_sink_->opaque,role,id,at,begin);}
+ std::optional<spike_timing::SourceActorSink>actor_sink_;
+ void actor(spike_timing::SourceActorRole role,std::uint64_t id,Cycle at,bool begin){if(actor_sink_)actor_sink_->edge(actor_sink_->opaque,role,id,at,begin);}
  struct Request{std::vector<Token>data,popped;Token accepted,d_ready,d_accepted;Publish publish;Read read;Done input_done;};
  Q&q_;std::shared_ptr<PostedSourceDPipeline>pipeline_;PostedRegisteredTransport &s2_,&s3_,&s4_;bool busy_=false;std::deque<std::shared_ptr<Request>>waiting_;
  Token token(){auto t=q_.token();if(!t)throw std::runtime_error("full SourceD token budget");return *t;}

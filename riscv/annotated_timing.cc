@@ -75,7 +75,7 @@ public:
   std::unique_ptr<EventTrace> event_trace;
   std::unique_ptr<ScopedResources> scoped_resources;
   std::unique_ptr<SourceActorActivity> source_actors;
-  SourceActorSinkV1 source_actor_sink;
+  SourceActorSink source_actor_sink;
   std::string report_path, elf_digest, input_digest;
   std::map<std::string, std::uint64_t> features;
   std::set<std::string> unresolved;
@@ -83,19 +83,14 @@ public:
   CounterMemoryTaint counter_memory;
   std::unique_ptr<MemorySystem> memory;
   merlin_timing::MemoryMilestoneQueryV2 memory_milestone_query;
-  merlin_timing::MemoryMilestoneQueryV1 memory_milestone_query_v1;
   merlin_timing::MemoryResponseEpochServiceV1 memory_response_epoch_service;
-  WriteTransactionServiceV1 write_transaction_service;
-  WriteTransactionServiceV2 write_transaction_service_v2;
-  FullWritePacketServiceV3 full_write_packet_service_v3;
-  ColdWriteServiceV4 cold_write_service_v4;
-  ColdWriteServiceV5 cold_write_service_v5;
-  ColdWriteServiceV6 cold_write_service_v6;
-  MaskedWriteServiceV8 masked_write_service_v8;
-  MaskedWriteServiceV9 masked_write_service_v9;
-  ReadAllocationServiceV7 read_allocation_service_v7;
-  SubmitReadAllocationsV7 submit_read_allocations_v7=nullptr;
-  SubmitCpuReadV10 submit_cpu_read_v10=nullptr;
+  WriteTransactionService write_transaction_service;
+  FullWritePacketService full_write_packet_service;
+  ColdWriteService cold_write_service;
+  MaskedWriteService masked_write_service;
+  ReadAllocationService read_allocation_service;
+  SubmitReadAllocations submit_read_allocations=nullptr;
+  SubmitCpuRead submit_cpu_read=nullptr;
   std::unique_ptr<Services> services;
   std::unique_ptr<TargetProvider> target;
   std::unique_ptr<merlin_timing::PostedTimeline> posted_timeline;
@@ -241,35 +236,23 @@ public:
         65536,static_cast<std::size_t>(guard("completion_token_budget",1048576,67108864)),
         guard("dispatch_budget",8000000,64000000)});
     }
-    const auto factory = reinterpret_cast<CreateProvider>(dlsym(RTLD_DEFAULT, "spike_timing_create_provider_v1"));
+    const auto factory = reinterpret_cast<CreateProvider>(dlsym(RTLD_DEFAULT, "spike_timing_create_provider"));
     if (factory) {
       if(posted_timeline){
         using PostedFactory=TargetProvider*(*)(Services*,merlin_timing::PostedTimeline*);
-        const auto posted_factory=reinterpret_cast<PostedFactory>(dlsym(RTLD_DEFAULT,"spike_timing_create_posted_provider_v1"));
+        const auto posted_factory=reinterpret_cast<PostedFactory>(dlsym(RTLD_DEFAULT,"spike_timing_create_posted_provider"));
         if(!posted_factory)throw std::invalid_argument("posted target factory absent");
         target.reset(posted_factory(services.get(),posted_timeline.get()));
       }else target.reset(factory(services.get()));
       if (!target) throw std::runtime_error("timing provider factory returned no provider");
       if(event_trace && posted_timeline){
         using HasOrigins=bool(*)(const TargetProvider*);
-        const auto has_origins=reinterpret_cast<HasOrigins>(dlsym(RTLD_DEFAULT,"spike_timing_provider_stage_origins_v1"));
+        const auto has_origins=reinterpret_cast<HasOrigins>(dlsym(RTLD_DEFAULT,"spike_timing_provider_stage_origins"));
         if(!has_origins||!has_origins(target.get()))
           throw std::invalid_argument("posted event trace requires explicit original actor custody");
       }
-      const auto install_memory_v1=reinterpret_cast<merlin_timing::InstallMemoryMilestoneQueryV1>(
-          dlsym(RTLD_DEFAULT,"spike_timing_provider_memory_milestones_v1"));
-      if(install_memory_v1) {
-        memory_milestone_query_v1.opaque=memory.get();
-        memory_milestone_query_v1.last_observation=[](void *opaque,
-            const merlin_timing::MemoryRequestIdentityV1 *request,
-            merlin_timing::MemoryMilestonesV1 *out) {
-          return opaque && request && out &&
-              static_cast<MemorySystem *>(opaque)->last_observation(*request,*out);
-        };
-        install_memory_v1(target.get(),&memory_milestone_query_v1);
-      }
       const auto install_memory=reinterpret_cast<merlin_timing::InstallMemoryMilestoneQueryV2>(
-          dlsym(RTLD_DEFAULT,"spike_timing_provider_memory_milestones_v2"));
+          dlsym(RTLD_DEFAULT,"spike_timing_provider_memory_milestones"));
       if(install_memory) {
         memory_milestone_query.opaque=memory.get();
         memory_milestone_query.last_observation=[](void *opaque,
@@ -280,27 +263,11 @@ public:
         };
         install_memory(target.get(),&memory_milestone_query);
       }
-      const auto install_write=reinterpret_cast<InstallWriteTransactionServiceV1>(
-          dlsym(RTLD_DEFAULT,"spike_timing_provider_write_transactions_v1"));
+      const auto install_write=reinterpret_cast<InstallWriteTransactionService>(
+          dlsym(RTLD_DEFAULT,"spike_timing_provider_write_transactions"));
       if(install_write){
         write_transaction_service.opaque=this;
-        write_transaction_service.admit=[](void*opaque,const WriteTransactionV1*request,WriteTransactionEffectsV1*out){
-          if(!opaque||!request||!out)return false;
-          auto self=static_cast<Impl*>(opaque);const auto useful=one_beat_write_useful(*request);
-          if(!useful||self->memory_kind(request->address,request->transaction_bytes)!=1){
-            out->unavailable="typed write transaction outside stable RAM or invalid mask";return false;
-          }
-          const bool admitted=self->memory->write_transaction(*request,*out);
-          if(admitted)self->counter_memory.write(useful->address,useful->bytes,false);
-          return admitted;
-        };
-        install_write(target.get(),&write_transaction_service);
-      }
-      const auto install_write_v2=reinterpret_cast<InstallWriteTransactionServiceV2>(
-          dlsym(RTLD_DEFAULT,"spike_timing_provider_write_transactions_v2"));
-      if(install_write_v2){
-        write_transaction_service_v2.opaque=this;
-        write_transaction_service_v2.admit=[](void*opaque,const WriteTransactionV1*request,WriteTransactionEffectsV2*out){
+        write_transaction_service.admit=[](void*opaque,const WriteTransactionV1*request,WriteTransactionEffectsV2*out){
           if(!opaque||!request||!out)return false;
           auto self=static_cast<Impl*>(opaque);const auto useful=one_beat_write_useful(*request);
           if(!useful||self->memory_kind(request->address,request->transaction_bytes)!=1){
@@ -310,13 +277,13 @@ public:
           if(admitted)self->counter_memory.write(useful->address,useful->bytes,false);
           return admitted;
         };
-        install_write_v2(target.get(),&write_transaction_service_v2);
+        install_write(target.get(),&write_transaction_service);
       }
-      const auto install_packet=reinterpret_cast<InstallFullWritePacketServiceV3>(
-          dlsym(RTLD_DEFAULT,"spike_timing_provider_full_write_packets_v3"));
+      const auto install_packet=reinterpret_cast<InstallFullWritePacketService>(
+          dlsym(RTLD_DEFAULT,"spike_timing_provider_full_write_packets"));
       if(install_packet){
-        full_write_packet_service_v3.opaque=this;
-        full_write_packet_service_v3.admit=[](void*opaque,const FullWritePacketV3*request,WriteTransactionEffectsV2*out){
+        full_write_packet_service.opaque=this;
+        full_write_packet_service.admit=[](void*opaque,const FullWritePacketV3*request,WriteTransactionEffectsV2*out){
           if(!opaque||!request||!out)return false;
           auto self=static_cast<Impl*>(opaque);
           if(!full_write_packet_valid(*request)||self->memory_kind(request->address,request->transaction_bytes)!=1){
@@ -326,13 +293,13 @@ public:
           if(admitted)self->counter_memory.write(request->address,request->transaction_bytes,false);
           return admitted;
         };
-        install_packet(target.get(),&full_write_packet_service_v3);
+        install_packet(target.get(),&full_write_packet_service);
       }
-      const auto install_cold=reinterpret_cast<InstallColdWriteServiceV4>(
-          dlsym(RTLD_DEFAULT,"spike_timing_provider_cold_writes_v4"));
+      const auto install_cold=reinterpret_cast<InstallColdWriteService>(
+          dlsym(RTLD_DEFAULT,"spike_timing_provider_cold_writes"));
       if(install_cold){
-        cold_write_service_v4.opaque=this;
-        cold_write_service_v4.beat=[](void*opaque,const WriteTransactionV1*request,WriteTransactionEffectsV4*out){
+        cold_write_service.opaque=this;
+        cold_write_service.beat=[](void*opaque,const WriteTransactionV1*request,WriteTransactionEffectsV6*out){
           if(!opaque||!request||!out)return false;
           auto self=static_cast<Impl*>(opaque);
           const auto useful=one_beat_write_useful(*request);
@@ -341,7 +308,7 @@ public:
           if(admitted)self->counter_memory.write(useful->address,useful->bytes,false);
           return admitted;
         };
-        cold_write_service_v4.packet=[](void*opaque,const FullWritePacketV3*request,WriteTransactionEffectsV4*out){
+        cold_write_service.packet=[](void*opaque,const FullWritePacketV3*request,WriteTransactionEffectsV6*out){
           if(!opaque||!request||!out)return false;
           auto self=static_cast<Impl*>(opaque);
           if(!full_write_packet_valid(*request)||self->memory_kind(request->address,request->transaction_bytes)!=1){out->resident.base.unavailable="cold full packet outside stable RAM or invalid geometry";return false;}
@@ -349,95 +316,35 @@ public:
           if(admitted)self->counter_memory.write(request->address,request->transaction_bytes,false);
           return admitted;
         };
-        install_cold(target.get(),&cold_write_service_v4);
-      }
-      const auto install_cold_v5=reinterpret_cast<InstallColdWriteServiceV5>(
-          dlsym(RTLD_DEFAULT,"spike_timing_provider_cold_writes_v5"));
-      if(install_cold_v5){
-        cold_write_service_v5.opaque=this;
-        cold_write_service_v5.beat=[](void*opaque,const WriteTransactionV1*request,WriteTransactionEffectsV5*out){
-          if(!opaque||!request||!out)return false;
-          auto self=static_cast<Impl*>(opaque);
-          const auto useful=one_beat_write_useful(*request);
-          if(!useful||self->memory_kind(request->address,request->transaction_bytes)!=1){out->resident.base.unavailable="cold write outside stable RAM or invalid mask";return false;}
-          const auto admitted=self->memory->write_transaction(*request,*out);
-          if(admitted)self->counter_memory.write(useful->address,useful->bytes,false);
-          return admitted;
-        };
-        cold_write_service_v5.packet=[](void*opaque,const FullWritePacketV3*request,WriteTransactionEffectsV5*out){
-          if(!opaque||!request||!out)return false;
-          auto self=static_cast<Impl*>(opaque);
-          if(!full_write_packet_valid(*request)||self->memory_kind(request->address,request->transaction_bytes)!=1){out->resident.base.unavailable="cold full packet outside stable RAM or invalid geometry";return false;}
-          const auto admitted=self->memory->write_packet(*request,*out);
-          if(admitted)self->counter_memory.write(request->address,request->transaction_bytes,false);
-          return admitted;
-        };
-        install_cold_v5(target.get(),&cold_write_service_v5);
-      }
-      const auto install_cold_v6=reinterpret_cast<InstallColdWriteServiceV6>(
-          dlsym(RTLD_DEFAULT,"spike_timing_provider_cold_writes_v6"));
-      if(install_cold_v6){
-        cold_write_service_v6.opaque=this;
-        cold_write_service_v6.beat=[](void*opaque,const WriteTransactionV1*request,WriteTransactionEffectsV6*out){
-          if(!opaque||!request||!out)return false;
-          auto self=static_cast<Impl*>(opaque);
-          const auto useful=one_beat_write_useful(*request);
-          if(!useful||self->memory_kind(request->address,request->transaction_bytes)!=1){out->resident.base.unavailable="cold write outside stable RAM or invalid mask";return false;}
-          const auto admitted=self->memory->write_transaction(*request,*out);
-          if(admitted)self->counter_memory.write(useful->address,useful->bytes,false);
-          return admitted;
-        };
-        cold_write_service_v6.packet=[](void*opaque,const FullWritePacketV3*request,WriteTransactionEffectsV6*out){
-          if(!opaque||!request||!out)return false;
-          auto self=static_cast<Impl*>(opaque);
-          if(!full_write_packet_valid(*request)||self->memory_kind(request->address,request->transaction_bytes)!=1){out->resident.base.unavailable="cold full packet outside stable RAM or invalid geometry";return false;}
-          const auto admitted=self->memory->write_packet(*request,*out);
-          if(admitted)self->counter_memory.write(request->address,request->transaction_bytes,false);
-          return admitted;
-        };
-        cold_write_service_v6.client_released=[](void*opaque,const VictimProbeV6*v,Cycle at){
+        cold_write_service.client_released=[](void*opaque,const VictimProbeV6*v,Cycle at){
           return opaque&&v&&static_cast<Impl*>(opaque)->memory->victim_client_released(*v,at);
         };
-        install_cold_v6(target.get(),&cold_write_service_v6);
+        install_cold(target.get(),&cold_write_service);
       }
-      const auto install_masked_v8=reinterpret_cast<InstallMaskedWriteServiceV8>(
-          dlsym(RTLD_DEFAULT,"spike_timing_provider_masked_writes_v8"));
-      if(install_masked_v8){
-        masked_write_service_v8.opaque=this;
-        masked_write_service_v8.packet=[](void*opaque,const MaskedWritePacketV8*request,WriteTransactionEffectsV6*out){
+      const auto install_masked=reinterpret_cast<InstallMaskedWriteService>(dlsym(RTLD_DEFAULT,"spike_timing_provider_masked_writes"));
+      if(model.number("target.scheduling.source_resident_dirty_put_request_retirement")==std::optional<double>{1}&&!install_masked)
+        throw std::invalid_argument("resident dirty Put retirement requires exact native Directory observation");
+      if(install_masked){
+        masked_write_service.opaque=this;
+        masked_write_service.packet=[](void*opaque,const MaskedWritePacketV8*request,MaskedWriteEffectsV9*out){
           if(!opaque||!request||!out)return false;
           auto self=static_cast<Impl*>(opaque);const auto useful=masked_write_packet_useful(*request);
-          if(!useful||self->memory_kind(request->address,request->transaction_bytes)!=1){out->resident.base.unavailable="masked packet outside stable RAM or invalid original masks";return false;}
+          if(!useful||self->memory_kind(request->address,request->transaction_bytes)!=1){out->original.resident.base.unavailable="masked packet outside stable RAM or invalid original masks";return false;}
           const auto admitted=self->memory->write_packet(*request,*out);
           if(admitted)self->counter_memory.write(useful->address,useful->bytes,false);
           return admitted;
         };
-        install_masked_v8(target.get(),&masked_write_service_v8);
+        install_masked(target.get(),&masked_write_service);
       }
-      const auto install_masked_v9=reinterpret_cast<InstallMaskedWriteServiceV9>(dlsym(RTLD_DEFAULT,"spike_timing_provider_masked_writes_v9"));
-      if(model.number("target.scheduling.source_resident_dirty_put_request_retirement")==std::optional<double>{1}&&!install_masked_v9)
-        throw std::invalid_argument("resident dirty Put retirement requires exact native V9 Directory observation");
-      if(install_masked_v9){
-        masked_write_service_v9.opaque=this;
-        masked_write_service_v9.packet=[](void*opaque,const MaskedWritePacketV8*request,MaskedWriteEffectsV9*out){
-          if(!opaque||!request||!out)return false;
-          auto self=static_cast<Impl*>(opaque);const auto useful=masked_write_packet_useful(*request);
-          if(!useful||self->memory_kind(request->address,request->transaction_bytes)!=1){out->original.resident.base.unavailable="V9 original masked packet outside stable RAM or invalid masks";return false;}
-          const auto admitted=self->memory->write_packet(*request,*out);
-          if(admitted)self->counter_memory.write(useful->address,useful->bytes,false);
-          return admitted;
-        };
-        install_masked_v9(target.get(),&masked_write_service_v9);
-      }
-      const auto install_read_allocations=reinterpret_cast<InstallReadAllocationServiceV7>(
-          dlsym(RTLD_DEFAULT,"spike_timing_provider_read_allocations_v7"));
-      submit_read_allocations_v7=reinterpret_cast<SubmitReadAllocationsV7>(
-          dlsym(RTLD_DEFAULT,"spike_timing_provider_submit_read_allocations_v7"));
+      const auto install_read_allocations=reinterpret_cast<InstallReadAllocationService>(
+          dlsym(RTLD_DEFAULT,"spike_timing_provider_read_allocations"));
+      submit_read_allocations=reinterpret_cast<SubmitReadAllocations>(
+          dlsym(RTLD_DEFAULT,"spike_timing_provider_submit_read_allocations"));
       if(const auto deferred=model.number("target.scheduling.source_deferred_cpu_read_lookup")){
-        submit_cpu_read_v10=reinterpret_cast<SubmitCpuReadV10>(dlsym(RTLD_DEFAULT,"spike_timing_provider_submit_cpu_read_v10"));
-        if(*deferred!=1||!memory->source_read_allocations_selected()||!posted_timeline||!submit_cpu_read_v10||
+        submit_cpu_read=reinterpret_cast<SubmitCpuRead>(dlsym(RTLD_DEFAULT,"spike_timing_provider_submit_cpu_read"));
+        if(*deferred!=1||!memory->source_read_allocations_selected()||!posted_timeline||!submit_cpu_read||
             model.number("target.scheduling.source_deferred_read_lookup")!=std::optional<double>{1})
-          throw std::invalid_argument("deferred CPU lookup requires selected native V10 finite read intake");
+          throw std::invalid_argument("deferred CPU lookup requires selected native finite read intake");
       }
       if(const auto selected=model.document.get_child_optional("cpu.instruction_miss_service")){
         if(selected->get<std::string>("schema","")!="merlin.rocket_demand_icache_controller"||
@@ -447,29 +354,29 @@ public:
            selected->get<unsigned>("queue_flow",1)!=0||selected->get<unsigned>("queue_pipe",1)!=0||
            !is_digest(selected->get<std::string>("icache_source_sha256",""))||
            !is_digest(selected->get<std::string>("frontend_source_sha256",""))||
-           !is_digest(selected->get<std::string>("rtl_sha256",""))||!fetch_parcels_enabled||!submit_cpu_read_v10||
+           !is_digest(selected->get<std::string>("rtl_sha256",""))||!fetch_parcels_enabled||!submit_cpu_read||
            model.document.get_child_optional("memory.fetch_refill_timeline"))
-          throw std::invalid_argument("I$ miss controller requires selected one-demand V10 source path and exact local geometry");
+          throw std::invalid_argument("I$ miss controller requires selected one-demand source path and exact local geometry");
         fetch_miss_controller=std::make_unique<FetchMissController>(*posted_timeline,FetchMissController::Spec{
           selected->get<Cycle>("lookup_stages",0),selected->get<Cycle>("tile_a_queue_stages",0),
           selected->get<Cycle>("tile_d_queue_stages",0),selected->get<Cycle>("line_valid_stages",0),
           selected->get<Cycle>("replay_lookup_stages",0)});
         add_feature("cpu.fetch.source_demand_refills",0);
       }
-      if(memory->source_read_allocations_selected()&&(!posted_timeline||!install_read_allocations||!submit_read_allocations_v7))
+      if(memory->source_read_allocations_selected()&&(!posted_timeline||!install_read_allocations||!submit_read_allocations))
         throw std::invalid_argument("source read allocation selection lacks ordinary posted provider intake");
       if(install_read_allocations){
-        read_allocation_service_v7.opaque=memory.get();
-        read_allocation_service_v7.take=[](void*opaque,ReadAllocationEffectsV7*out){
+        read_allocation_service.opaque=memory.get();
+        read_allocation_service.take=[](void*opaque,ReadAllocationEffectsV7*out){
           return opaque&&out&&static_cast<MemorySystem*>(opaque)->take_read_allocations(*out);
         };
-        read_allocation_service_v7.client_released=[](void*opaque,const VictimProbeV6*v,Cycle at){
+        read_allocation_service.client_released=[](void*opaque,const VictimProbeV6*v,Cycle at){
           return opaque&&v&&static_cast<MemorySystem*>(opaque)->victim_client_released(*v,at);
         };
-        install_read_allocations(target.get(),&read_allocation_service_v7);
+        install_read_allocations(target.get(),&read_allocation_service);
       }
       const auto install_epochs=reinterpret_cast<merlin_timing::InstallMemoryResponseEpochServiceV1>(
-          dlsym(RTLD_DEFAULT,"spike_timing_provider_memory_response_epochs_v1"));
+          dlsym(RTLD_DEFAULT,"spike_timing_provider_memory_response_epochs"));
       if(install_epochs) {
         memory_response_epoch_service.opaque=memory.get();
         memory_response_epoch_service.admit=[](void *opaque,const merlin_timing::MemoryResponseEpochV1 *epoch) {
@@ -479,19 +386,19 @@ public:
       }
       if(source_actors){
         source_actor_sink.opaque=source_actors.get();
-        source_actor_sink.role=[](void*opaque,SourceActorRoleV1 role,std::uint64_t capacity){static_cast<SourceActorActivity*>(opaque)->role(role,capacity);};
-        source_actor_sink.edge=[](void*opaque,SourceActorRoleV1 role,std::uint64_t id,std::uint64_t at,bool begin){
+        source_actor_sink.role=[](void*opaque,SourceActorRole role,std::uint64_t capacity){static_cast<SourceActorActivity*>(opaque)->role(role,capacity);};
+        source_actor_sink.edge=[](void*opaque,SourceActorRole role,std::uint64_t id,std::uint64_t at,bool begin){
           static_cast<SourceActorActivity*>(opaque)->edge(role,id,at,begin);
         };
-        const auto install=reinterpret_cast<InstallSourceActorSinkV1>(dlsym(RTLD_DEFAULT,"spike_timing_provider_source_actors_v1"));
-        if(!install||!install(target.get(),&source_actor_sink))source_actors->unavailable("selected provider lacks source-actor ABI v1");
+        const auto install=reinterpret_cast<InstallSourceActorSink>(dlsym(RTLD_DEFAULT,"spike_timing_provider_source_actors"));
+        if(!install||!install(target.get(),&source_actor_sink))source_actors->unavailable("selected provider lacks the source-actor ABI");
       }
       target_features = reinterpret_cast<ObserveProviderFeatures>(
-          dlsym(RTLD_DEFAULT, "spike_timing_provider_feature_observation_v1"));
+          dlsym(RTLD_DEFAULT, "spike_timing_provider_feature_observation"));
       target_context=reinterpret_cast<merlin_timing::ObserveInstructionContextV1>(
-          dlsym(RTLD_DEFAULT,"spike_timing_provider_instruction_context_v1"));
+          dlsym(RTLD_DEFAULT,"spike_timing_provider_instruction_context"));
       target_suffix=reinterpret_cast<merlin_timing::ObserveImmutableInstructionSuffixV1>(
-          dlsym(RTLD_DEFAULT,"spike_timing_provider_immutable_suffix_v1"));
+          dlsym(RTLD_DEFAULT,"spike_timing_provider_immutable_suffix"));
       if(posted_timeline){target_context=nullptr;target_suffix=nullptr;}
       if(target_context && target_suffix)primary_instructions=std::make_unique<ImmutableElfSuffix>(elf);
       if(bool(target_context)!=bool(target_suffix))unsafe("provider instruction context/suffix transport is incomplete");
@@ -737,7 +644,7 @@ public:
       if(q.progress().failed){unknown("posted_timeline:"+q.reason());return {};}
       engine.advance_issue(q.now());
     }
-    if(submit_cpu_read_v10){
+    if(submit_cpu_read){
       const auto lines=memory->cpu_read_admission_lines(effects,path);
       if(!lines){unknown("deferred CPU lookup lacks selected private scalar request preview");return {};}
       if(path=="cpu_fetch"&&fetch_miss_controller&&lines->size()==2){
@@ -764,16 +671,16 @@ public:
       if(!lines->empty()){
         struct PendingCpuRead {Impl*self;const std::vector<MemoryEffect>*effects;const std::string*path;std::optional<Cycle>ready;std::optional<merlin_timing::PostedTimeline::Token>fetch_owner;};
         PendingCpuRead pending{this,&effects,&path,{},{}};
-        CpuReadAdmissionV10 request;request.line_addresses=*lines;
+        CpuReadAdmission request;request.line_addresses=*lines;
         const merlin_timing::StageOrigin origin{pc,bits,instructions,path};
         auto issue=[&](Cycle source_at){
-          if(!submit_cpu_read_v10(target.get(),&request,&origin,source_at,&pending,
+          if(!submit_cpu_read(target.get(),&request,&origin,source_at,&pending,
             [](void*opaque,Cycle,ReadAllocationEffectsV7*out){
               auto&p=*static_cast<PendingCpuRead*>(opaque);
-              if(*p.path=="cpu_data"&&p.self->memory->private_client_busy())return CpuReadLookupStatusV10::retry;
+              if(*p.path=="cpu_data"&&p.self->memory->private_client_busy())return CpuReadLookupStatus::retry;
               const auto result=p.self->memory->access(*p.effects,*p.path);
-              if(!result.latency||!p.self->memory->take_read_allocations(*out)||!out->unavailable.empty())return CpuReadLookupStatusV10::refused;
-              return CpuReadLookupStatusV10::accepted;
+              if(!result.latency||!p.self->memory->take_read_allocations(*out)||!out->unavailable.empty())return CpuReadLookupStatus::refused;
+              return CpuReadLookupStatus::accepted;
             },[](void*opaque,Cycle at){auto&p=*static_cast<PendingCpuRead*>(opaque);if(p.fetch_owner)p.self->fetch_miss_controller->response(*p.fetch_owner,at,[pending=&p](Cycle received){pending->ready=received;});else p.ready=at;})){
           unknown("deferred CPU memory source intake refused");q.fail("CPU source intake refused after I$ lookup");return;
         }
@@ -795,13 +702,13 @@ public:
     auto result=memory->access(effects,path);
     ReadAllocationEffectsV7 allocation;
     if(memory->take_read_allocations(allocation)){
-      if(!allocation.unavailable.empty()||!submit_read_allocations_v7){
+      if(!allocation.unavailable.empty()||!submit_read_allocations){
         unknown("ordinary CPU read allocation source intake unavailable:"+allocation.unavailable);result.latency.reset();return result;
       }
       std::optional<Cycle>ready;
       const merlin_timing::StageOrigin origin{pc,bits,instructions,path};
       const auto arrived=std::max(q.now(),engine.issue_frontier().value_or(0));
-      if(!submit_read_allocations_v7(target.get(),&allocation,&origin,arrived,&ready,[](void*cookie,Cycle at){
+      if(!submit_read_allocations(target.get(),&allocation,&origin,arrived,&ready,[](void*cookie,Cycle at){
           *static_cast<std::optional<Cycle>*>(cookie)=at;
         })){
         unknown("ordinary CPU read allocation source intake refused");result.latency.reset();return result;
@@ -1134,7 +1041,7 @@ public:
           ",\"read_allocation_service\":"+json_string(memory->source_read_allocations_selected()?
             "optional_V7_partitioned_lookup_rprobe_release_acquire_source_response_with_native_CPU_ownership":"legacy_aggregate_read_allocation")+
           ",\"read_allocation_bounds\":"+(memory->source_read_allocations_selected()?
-            std::string("[")+json_string(submit_cpu_read_v10?"native_CPU_LLC_lookup_after_finite_admission_private_prefix_bound":"native_CPU_read_lookup_precedes_finite_pool_admission")+","+json_string(model.number("target.scheduling.source_memory_beat_forwarding")==std::optional<double>{1}?
+            std::string("[")+json_string(submit_cpu_read?"native_CPU_LLC_lookup_after_finite_admission_private_prefix_bound":"native_CPU_read_lookup_precedes_finite_pool_admission")+","+json_string(model.number("target.scheduling.source_memory_beat_forwarding")==std::optional<double>{1}?
               "zero_offset_first_grant_and_per_beat_SRAM_publication":"whole_fill_before_SourceD_read")+
             ","+json_string(model.number("target.scheduling.source_memory_beat_forwarding")==std::optional<double>{1}?
               "ordered_request_admission_with_independent_children":"multi_allocation_native_order_bound")+

@@ -40,8 +40,8 @@ struct ReadAllocationEffectsV7 {
  merlin_timing::Cycle response_stages=2;
  std::string unavailable;
 };
-struct ReadAllocationServiceV7 {
- std::uint32_t size=sizeof(ReadAllocationServiceV7),version=7;
+struct ReadAllocationService {
+ std::size_t size=sizeof(ReadAllocationService);
  // Revision5 distinguishes original private writeback publications from the
  // later private fill/CPU destination publication. Native and provider must
  // agree; older snapshots cannot manufacture that phase distinction.
@@ -52,24 +52,23 @@ struct ReadAllocationServiceV7 {
  bool(*take)(void*,ReadAllocationEffectsV7*)=nullptr;
  bool(*client_released)(void*,const VictimProbeV6*,merlin_timing::Cycle)=nullptr;
 };
-using InstallReadAllocationServiceV7=void(*)(void*,const ReadAllocationServiceV7*);
-using ReadAllocationReadyV7=void(*)(void*,merlin_timing::Cycle);
+using InstallReadAllocationService=void(*)(void*,const ReadAllocationService*);
+using ReadAllocationReady=void(*)(void*,merlin_timing::Cycle);
 // Copies the batch and origin before returning. Completion is asynchronous;
 // it must not advance/step a timeline recursively from an actor callback.
 // The CPU caller retains cookie until ready or terminal timeline failure.
-using SubmitReadAllocationsV7=bool(*)(void*,const ReadAllocationEffectsV7*,
- const merlin_timing::StageOrigin*,merlin_timing::Cycle,void*,ReadAllocationReadyV7);
+using SubmitReadAllocations=bool(*)(void*,const ReadAllocationEffectsV7*,
+ const merlin_timing::StageOrigin*,merlin_timing::Cycle,void*,ReadAllocationReady);
 // Optional CPU request intake. The native private-cache preview is read-only:
 // it supplies the original LLC line requests, never a speculative LLC lookup.
 // Classification runs only after those requests own the finite source MSHRs.
-// V7 layouts and existing callers remain unchanged.
-struct CpuReadAdmissionV10 {
- std::uint32_t size=sizeof(CpuReadAdmissionV10),version=10;
+struct CpuReadAdmission {
+ std::size_t size=sizeof(CpuReadAdmission);
  std::vector<std::uint64_t>line_addresses;
 };
-enum class CpuReadLookupStatusV10 {accepted,retry,refused};
-using ClassifyCpuReadV10=CpuReadLookupStatusV10(*)(void*,merlin_timing::Cycle,ReadAllocationEffectsV7*);
-using SubmitCpuReadV10=bool(*)(void*,const CpuReadAdmissionV10*,const merlin_timing::StageOrigin*,
- merlin_timing::Cycle,void*,ClassifyCpuReadV10,ReadAllocationReadyV7);
+enum class CpuReadLookupStatus {accepted,retry,refused};
+using ClassifyCpuRead=CpuReadLookupStatus(*)(void*,merlin_timing::Cycle,ReadAllocationEffectsV7*);
+using SubmitCpuRead=bool(*)(void*,const CpuReadAdmission*,const merlin_timing::StageOrigin*,
+ merlin_timing::Cycle,void*,ClassifyCpuRead,ReadAllocationReady);
 }
 #endif

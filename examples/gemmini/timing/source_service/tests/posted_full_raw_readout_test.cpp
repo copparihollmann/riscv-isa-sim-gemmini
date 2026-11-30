@@ -58,25 +58,27 @@ void check(bool selected,std::uint64_t stride=64,bool cold=false,bool dirty=fals
  HardwareConfig h{16,16384,1024,1,4,32,true,true,std::uint8_t{0},false};h.source_identity_ingress=true;h.source_masked_i8_readout=enabled;
  StagedConfig c{};c.source_identity_ingress=true;c.reservations={8,16,4};c.controller_entries={8,10,2};c.dma_commands={2,2};c.issue_resources={6,7,8};c.controller_resources={9,10,11};c.issue_latency=1;c.issue_occupancy=1;c.scratchpad_bank_rows=4096;c.scratchpad_bank_resources={12,13,14,15};c.accumulator_storage_resource=16;c.late_accumulator_write_pipeline=2;c.readout_stream=ReadoutStreamConfig{2,6,2,6,5,8,16,16};
  PostedSourceObserver target(s,q,h,c,0);
- spike_timing::FullWritePacketServiceV3 service;service.opaque=&puts;
+ spike_timing::FullWritePacketService service;service.opaque=&puts;
  service.admit=[](void*opaque,const spike_timing::FullWritePacketV3*r,spike_timing::WriteTransactionEffectsV2*out){
    assert(spike_timing::full_write_packet_valid(*r)&&(r->transaction_bytes==32||r->transaction_bytes==64));
    static_cast<std::vector<Cycle>*>(opaque)->push_back(r->accepted);
    out->base.source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+(r->address-0x81000000)/64)},{},Cycle{2}};return true;
  };
  target.full_write_packets(service);
- if(cold&&!dirty){spike_timing::ColdWriteServiceV4 cold_service;cold_service.opaque=&puts;
+ if(cold&&!dirty){spike_timing::ColdWriteService cold_service;cold_service.opaque=&puts;
    cold_service.beat=[](void*,const auto*,auto*){return false;};
-   cold_service.packet=[](void*opaque,const spike_timing::FullWritePacketV3*r,spike_timing::WriteTransactionEffectsV4*out){
+   cold_service.client_released=[](void*,const auto*,Cycle){return false;};
+   cold_service.packet=[](void*opaque,const spike_timing::FullWritePacketV3*r,spike_timing::WriteTransactionEffectsV6*out){
      static_cast<std::vector<Cycle>*>(opaque)->push_back(r->accepted);
      out->resident.base.source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+(r->address-0x81000000)/64)},{},Cycle{2}};
-     spike_timing::WriteMissV4 m;m.line=r->address/64;m.set=m.line%1024;m.slot=m.set;m.generation=1;m.acquire_block=r->transaction_bytes<64;
+     spike_timing::WriteMissV5 m;m.line=r->address/64;m.set=m.line%1024;m.slot=m.set;m.generation=1;m.acquire_block=r->transaction_bytes<64;
      if(m.acquire_block){m.fill_latency=16;m.fill_bus=4;}out->miss=m;return true;
    };target.cold_writes(cold_service);
  }
- if(dirty&&!victim){assert(cold);spike_timing::ColdWriteServiceV5 cold_service;cold_service.opaque=&puts;
+ if(dirty&&!victim){assert(cold);spike_timing::ColdWriteService cold_service;cold_service.opaque=&puts;
    cold_service.beat=[](void*,const auto*,auto*){return false;};
-   cold_service.packet=[](void*opaque,const spike_timing::FullWritePacketV3*r,spike_timing::WriteTransactionEffectsV5*out){
+   cold_service.client_released=[](void*,const auto*,Cycle){return false;};
+   cold_service.packet=[](void*opaque,const spike_timing::FullWritePacketV3*r,spike_timing::WriteTransactionEffectsV6*out){
      static_cast<std::vector<Cycle>*>(opaque)->push_back(r->accepted);
      const auto row=(r->address-0x81000000)/64;
      out->resident.base.source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+row)},{},Cycle{2}};
@@ -87,7 +89,7 @@ void check(bool selected,std::uint64_t stride=64,bool cold=false,bool dirty=fals
    };target.cold_writes(cold_service);
  }
  unsigned released=0;ReadState read_state{&released,&native_read};
- if(victim){assert(cold&&dirty);spike_timing::ColdWriteServiceV6 cold_service;cold_service.opaque=&released;
+ if(victim){assert(cold&&dirty);spike_timing::ColdWriteService cold_service;cold_service.opaque=&released;
    cold_service.beat=[](void*,const auto*,auto*){return false;};
    cold_service.packet=[](void*,const spike_timing::FullWritePacketV3*r,spike_timing::WriteTransactionEffectsV6*out){
      const auto row=(r->address-0x81000000)/64;
@@ -104,7 +106,7 @@ void check(bool selected,std::uint64_t stride=64,bool cold=false,bool dirty=fals
  std::optional<Cycle>read_done,resident_done,batch_done;unsigned batch_callbacks=0;
  std::pair<std::optional<Cycle>*,unsigned*>callback{&batch_done,&batch_callbacks};
  if(source_read){
-   spike_timing::ReadAllocationServiceV7 svc;svc.opaque=&read_state;svc.take=[](void*opaque,auto*out){
+   spike_timing::ReadAllocationService svc;svc.opaque=&read_state;svc.take=[](void*opaque,auto*out){
      auto&pending=*static_cast<ReadState*>(opaque)->pending;if(!pending)return false;*out=std::move(*pending);pending.reset();return true;
    };
    svc.client_released=[](void*opaque,const auto*,Cycle){++*static_cast<ReadState*>(opaque)->released;return true;};
@@ -206,15 +208,15 @@ void check(bool selected,std::uint64_t stride=64,bool cold=false,bool dirty=fals
      [](void*opaque,Cycle t){*static_cast<std::optional<Cycle>*>(opaque)=t;},
      [&](std::size_t,Cycle t,auto accepted){q.post(t+8,{},[accepted](auto&q,auto){q.complete(accepted);});}));
    struct CpuState{std::optional<Cycle>done;unsigned calls=0,completions=0;Cycle first=0,classified=0;};
-   CpuState cpu;spike_timing::CpuReadAdmissionV10 request;request.line_addresses={prior.inner_address,prior.inner_address+64};
+   CpuState cpu;spike_timing::CpuReadAdmission request;request.line_addresses={prior.inner_address,prior.inner_address+64};
    assert(target.submit_cpu_read(request,merlin_timing::StageOrigin{0x80005000,0x1234,{},"cpu_fetch"},begin,&cpu,
      [](void*opaque,Cycle at,spike_timing::ReadAllocationEffectsV7*out){
        auto&state=*static_cast<CpuState*>(opaque);if(!state.calls)state.first=at;
-       if(++state.calls<3)return spike_timing::CpuReadLookupStatusV10::retry;
+       if(++state.calls<3)return spike_timing::CpuReadLookupStatus::retry;
        state.classified=at;out->source_request={{},{9908},{},Cycle{1}};
        for(unsigned i=0;i<2;++i){spike_timing::ReadAllocationV7 a;a.resident=true;a.inner_address=0x86000000+i*64;a.inner_bytes=64;
          a.miss.line=a.inner_address/64;a.miss.set=a.miss.line%1024;a.source_request={{},{9900+i},{},Cycle{2}};out->allocations.push_back(a);}
-       return spike_timing::CpuReadLookupStatusV10::accepted;
+       return spike_timing::CpuReadLookupStatus::accepted;
      },[](void*opaque,Cycle at){auto&state=*static_cast<CpuState*>(opaque);state.done=at;++state.completions;}));
    assert(cpu.calls==0);while(q.step(true)){}
    assert(!q.progress().failed&&old_done&&cpu.done&&cpu.first>*old_done&&cpu.classified==cpu.first+2&&cpu.completions==1);

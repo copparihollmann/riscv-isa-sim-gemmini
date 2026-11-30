@@ -29,14 +29,8 @@ struct WriteTransactionEffectsV1 {
  bool sram_read_required=false;
  std::string unavailable;
 };
-struct WriteTransactionServiceV1 {
- std::uint32_t size=sizeof(WriteTransactionServiceV1),version=1;
- void*opaque=nullptr;
- bool(*admit)(void*,const WriteTransactionV1*,WriteTransactionEffectsV1*)=nullptr;
-};
-using InstallWriteTransactionServiceV1=void(*)(void*,const WriteTransactionServiceV1*);
-// V1 remains resident/no-probe. V2 optionally exposes a separate selected
-// private-probe actor; its busy interval and response readiness are distinct.
+// The write service optionally exposes a separate selected private-probe
+// actor; its busy interval and response readiness are distinct.
 struct WriteProbeV2 {
  merlin_timing::ResourceId resource;
  merlin_timing::Cycle lookup,dirty_enter,data_pipeline,metadata;
@@ -48,12 +42,12 @@ struct WriteTransactionEffectsV2 {
  WriteTransactionEffectsV1 base;
  std::optional<WriteProbeV2> probe;
 };
-struct WriteTransactionServiceV2 {
- std::uint32_t size=sizeof(WriteTransactionServiceV2),version=2;
+struct WriteTransactionService {
+ std::size_t size=sizeof(WriteTransactionService);
  void*opaque=nullptr;
  bool(*admit)(void*,const WriteTransactionV1*,WriteTransactionEffectsV2*)=nullptr;
 };
-using InstallWriteTransactionServiceV2=void(*)(void*,const WriteTransactionServiceV2*);
+using InstallWriteTransactionService=void(*)(void*,const WriteTransactionService*);
 // Optional full-packet side channel: ONE Directory/MSHR/probe request and ONE
 // D acknowledgement, even when the original PutFull has several A beats.
 // This deliberately does not admit masked, crossing-line or split packets.
@@ -68,12 +62,12 @@ inline bool full_write_packet_valid(const FullWritePacketV3&r){
    !(r.transaction_bytes&(r.transaction_bytes-1))&&
    !(r.address%r.transaction_bytes)&&r.address<=UINT64_MAX-(r.transaction_bytes-1);
 }
-struct FullWritePacketServiceV3 {
- std::uint32_t size=sizeof(FullWritePacketServiceV3),version=3;
+struct FullWritePacketService {
+ std::size_t size=sizeof(FullWritePacketService);
  void*opaque=nullptr;
  bool(*admit)(void*,const FullWritePacketV3*,WriteTransactionEffectsV2*)=nullptr;
 };
-using InstallFullWritePacketServiceV3=void(*)(void*,const FullWritePacketServiceV3*);
+using InstallFullWritePacketService=void(*)(void*,const FullWritePacketService*);
 // Optional cold-output extension. A miss is a real allocation event, not a
 // pre-warmed resident hit. Lower service retains the selected model's prices;
 // the source actor owns A/C/D transport, MSHR credit and cache publication.
@@ -91,13 +85,6 @@ struct WriteTransactionEffectsV4 {
  WriteTransactionEffectsV2 resident;
  std::optional<WriteMissV4> miss;
 };
-struct ColdWriteServiceV4 {
- std::uint32_t size=sizeof(ColdWriteServiceV4),version=4;
- void*opaque=nullptr;
- bool(*beat)(void*,const WriteTransactionV1*,WriteTransactionEffectsV4*)=nullptr;
- bool(*packet)(void*,const FullWritePacketV3*,WriteTransactionEffectsV4*)=nullptr;
-};
-using InstallColdWriteServiceV4=void(*)(void*,const ColdWriteServiceV4*);
 // Dirty eviction has two distinct storage owners: old DRAM bytes complete
 // on writeback acknowledgment; new cache bytes complete on SourceD S4.
 // Keep V4 binary layout/guards unchanged and expose this optional ABI instead.
@@ -107,13 +94,6 @@ struct WriteTransactionEffectsV5 {
  WriteTransactionEffectsV2 resident;
  std::optional<WriteMissV5>miss;
 };
-struct ColdWriteServiceV5 {
- std::uint32_t size=sizeof(ColdWriteServiceV5),version=5;
- void*opaque=nullptr;
- bool(*beat)(void*,const WriteTransactionV1*,WriteTransactionEffectsV5*)=nullptr;
- bool(*packet)(void*,const FullWritePacketV3*,WriteTransactionEffectsV5*)=nullptr;
-};
-using InstallColdWriteServiceV5=void(*)(void*,const ColdWriteServiceV5*);
 // Optional victim-rprobe snapshot. Its identity is the ORIGINAL replaced
 // Directory entry, not the new allocation or a synthetic target-line probe.
 struct VictimProbeV6 {
@@ -128,14 +108,16 @@ struct WriteTransactionEffectsV6 {
  std::optional<WriteMissV5>miss;
  std::optional<VictimProbeV6>victim;
 };
-struct ColdWriteServiceV6 {
- std::uint32_t size=sizeof(ColdWriteServiceV6),version=6;
+// The cold-output write service: beats and packets with their miss, dirty
+// release writes and victim probe, and the victim client's release.
+struct ColdWriteService {
+ std::size_t size=sizeof(ColdWriteService);
  void*opaque=nullptr;
  bool(*beat)(void*,const WriteTransactionV1*,WriteTransactionEffectsV6*)=nullptr;
  bool(*packet)(void*,const FullWritePacketV3*,WriteTransactionEffectsV6*)=nullptr;
  bool(*client_released)(void*,const VictimProbeV6*,merlin_timing::Cycle)=nullptr;
 };
-using InstallColdWriteServiceV6=void(*)(void*,const ColdWriteServiceV6*);
+using InstallColdWriteService=void(*)(void*,const ColdWriteService*);
 // Original PutPartial/PutFull packet. One owner/ACK covers all client beats;
 // useful bytes are independently validated against every original byte mask.
 struct MaskedWritePacketV8 {
@@ -158,12 +140,6 @@ inline std::optional<WriteUsefulBytes> masked_write_packet_useful(const MaskedWr
  if(!count||last-first+1!=count)return {};
  return WriteUsefulBytes{r.address+first,count};
 }
-struct MaskedWriteServiceV8 {
- std::uint32_t size=sizeof(MaskedWriteServiceV8),version=8;
- void*opaque=nullptr;
- bool(*packet)(void*,const MaskedWritePacketV8*,WriteTransactionEffectsV6*)=nullptr;
-};
-using InstallMaskedWriteServiceV8=void(*)(void*,const MaskedWriteServiceV8*);
 // Exact pre-mutation native Directory premise. A dirty resident Put without
 // private probes needs no metadata write/acquire/GrantAck. Older effects never
 // imply this fact merely because an outer miss was absent.
@@ -171,12 +147,14 @@ struct MaskedWriteEffectsV9 {
  WriteTransactionEffectsV6 original;
  bool resident_dirty_no_probe=false;
 };
-struct MaskedWriteServiceV9 {
- std::uint32_t size=sizeof(MaskedWriteServiceV9),version=9;
+// The original masked packet with the native resident-dirty premise; callers
+// that do not retire early use only its original effects.
+struct MaskedWriteService {
+ std::size_t size=sizeof(MaskedWriteService);
  void*opaque=nullptr;
  bool(*packet)(void*,const MaskedWritePacketV8*,MaskedWriteEffectsV9*)=nullptr;
 };
-using InstallMaskedWriteServiceV9=void(*)(void*,const MaskedWriteServiceV9*);
+using InstallMaskedWriteService=void(*)(void*,const MaskedWriteService*);
 
 
 }

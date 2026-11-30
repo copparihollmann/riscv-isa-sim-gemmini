@@ -1,6 +1,6 @@
 #include "timing/source_actor_activity.hpp"
 #include <cassert>
-using A=spike_timing::SourceActorActivity;using R=spike_timing::SourceActorRoleV1;
+using A=spike_timing::SourceActorActivity;using R=spike_timing::SourceActorRole;
 int main(){
  A a;a.edge(R::reader_slot,1,2,true);a.advance(4);a.begin(5);
  a.edge(R::execute_feed,2,7,true);a.edge(R::execute_feed,2,11,false);

@@ -134,7 +134,7 @@ count completeness, exact scope, primary instruction vocabulary and coverage,
 and unresolved count semantics. Complete counts do not imply complete native
 timing, hardware qualification or independent output equivalence. Missing
 prices/resources can leave counts usable while native cycles remain unknown.
-Target providers may export `spike_timing_provider_feature_observation_v1`
+Target providers may export `spike_timing_provider_feature_observation`
 without changing the original provider ABI. Missing provider status refuses
 count completeness; it cannot silently clear unknown semantics.
 
@@ -285,7 +285,7 @@ aggregate path.
 
 ### Optional committed context and scoped accounting
 
-Optional V1 context/suffix callbacks preserve the base provider ABI. Context binds
+Optional context/suffix callbacks preserve the base provider ABI. Context binds
 actual committed PC, encoding, instruction length, next PC and immutable primary
 ELF digest. A bounded host-only suffix lookup never fetches through guest memory
 or advances guest state. Every promised suffix must subsequently match actual
@@ -300,11 +300,11 @@ timing remains unavailable rather than extrapolated from scoped resource counts.
 
 ### Optional source-memory identity transport
 
-V1/V2 memory query callbacks reopen the exact last ordinary device observation
-without warming a cache, repeating transfer observation or issuing another timing
-event. Cache slot/fill generation, reader-return source and native MSHR source
-remain distinct identities. V2 lookup metadata uses a distinct output struct and
-install symbol; the V1 struct/installation remains available unchanged. Scalar
+The memory query callback (`spike_timing_provider_memory_milestones`) reopens the
+exact last ordinary device observation without warming a cache, repeating
+transfer observation or issuing another timing event. Cache slot/fill generation,
+reader-return source and native MSHR source remain distinct identities, and the
+lookup metadata comes in its own output struct. Scalar
 completion is not a first beat, line-fill visibility or RR admission proof.
 
 Finite source ownership and ready-response arbitration are experimental building

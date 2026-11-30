@@ -497,7 +497,7 @@ private:
     previous_ = now;
   }
 };
-// Separate optional factory; the original Provider and v1 path are unchanged.
+// Separate optional factory; the original Provider path is unchanged.
 class PostedProvider final : public spike_timing::TargetProvider {
  Services &services_; Inputs inputs_; G::PostedSourceObserver posted_;
  G::TargetObserver observer_,architectural_; G::Counters previous_{};
@@ -568,18 +568,14 @@ class PostedProvider final : public spike_timing::TargetProvider {
      throw std::invalid_argument("RoCC router selection requires actual registered raw ingress");
  }
  void memory_lookup_query(const merlin_timing::MemoryMilestoneQueryV2&query){posted_.memory_lookup_query(query);}
- void write_transactions(const spike_timing::WriteTransactionServiceV1&service){posted_.write_transactions(service);}
- void write_transactions(const spike_timing::WriteTransactionServiceV2&service){posted_.write_transactions(service);}
- void full_write_packets(const spike_timing::FullWritePacketServiceV3&service){posted_.full_write_packets(service);}
- void cold_writes(const spike_timing::ColdWriteServiceV4&service){posted_.cold_writes(service);}
- void cold_writes(const spike_timing::ColdWriteServiceV5&service){posted_.cold_writes(service);}
- void cold_writes(const spike_timing::ColdWriteServiceV6&service){posted_.cold_writes(service);}
- void masked_writes(const spike_timing::MaskedWriteServiceV8&s){posted_.masked_writes(s);}
- void masked_writes(const spike_timing::MaskedWriteServiceV9&s){posted_.masked_writes(s);}
- void source_actors(const spike_timing::SourceActorSinkV1&s){posted_.source_actors(s);}
- void read_allocations(const spike_timing::ReadAllocationServiceV7&s){posted_.read_allocations(s);}
- bool submit_read_allocations(const spike_timing::ReadAllocationEffectsV7&b,const merlin_timing::StageOrigin&o,merlin_timing::Cycle at,void*cookie,spike_timing::ReadAllocationReadyV7 ready){return posted_.submit_read_allocations(b,o,at,cookie,ready);}
- bool submit_cpu_read(const spike_timing::CpuReadAdmissionV10&r,const merlin_timing::StageOrigin&o,merlin_timing::Cycle at,void*cookie,spike_timing::ClassifyCpuReadV10 classify,spike_timing::ReadAllocationReadyV7 ready){return posted_.submit_cpu_read(r,o,at,cookie,classify,ready);}
+ void write_transactions(const spike_timing::WriteTransactionService&service){posted_.write_transactions(service);}
+ void full_write_packets(const spike_timing::FullWritePacketService&service){posted_.full_write_packets(service);}
+ void cold_writes(const spike_timing::ColdWriteService&service){posted_.cold_writes(service);}
+ void masked_writes(const spike_timing::MaskedWriteService&s){posted_.masked_writes(s);}
+ void source_actors(const spike_timing::SourceActorSink&s){posted_.source_actors(s);}
+ void read_allocations(const spike_timing::ReadAllocationService&s){posted_.read_allocations(s);}
+ bool submit_read_allocations(const spike_timing::ReadAllocationEffectsV7&b,const merlin_timing::StageOrigin&o,merlin_timing::Cycle at,void*cookie,spike_timing::ReadAllocationReady ready){return posted_.submit_read_allocations(b,o,at,cookie,ready);}
+ bool submit_cpu_read(const spike_timing::CpuReadAdmission&r,const merlin_timing::StageOrigin&o,merlin_timing::Cycle at,void*cookie,spike_timing::ClassifyCpuRead classify,spike_timing::ReadAllocationReady ready){return posted_.submit_cpu_read(r,o,at,cookie,classify,ready);}
  merlin_timing::Result command(std::uint64_t pc,std::uint64_t bits,std::uint64_t rs1,std::uint64_t rs2,merlin_timing::Cycle earliest)override{
    if((bits&inputs_.opcode_mask)!=inputs_.opcode || (bits&(1ull<<14))){
      reasons_.insert("unsupported_custom_opcode_or_return");services_.unresolved("posted_target:unsupported_custom_opcode_or_return");return {};
@@ -615,7 +611,7 @@ class PostedProvider final : public spike_timing::TargetProvider {
 };
 } // namespace
 
-extern "C" spike_timing::TargetProvider *spike_timing_create_provider_v1(spike_timing::Services *services) {
+extern "C" spike_timing::TargetProvider *spike_timing_create_provider(spike_timing::Services *services) {
   if (!services) return nullptr;
   try {
     auto h = hardware(*services);
@@ -633,27 +629,27 @@ extern "C" spike_timing::TargetProvider *spike_timing_create_provider_v1(spike_t
 }
 
 extern "C" spike_timing::FeatureObservationStatus
-spike_timing_provider_feature_observation_v1(const spike_timing::TargetProvider *provider) {
+spike_timing_provider_feature_observation(const spike_timing::TargetProvider *provider) {
   if(const auto posted=dynamic_cast<const PostedProvider *>(provider))return posted->feature_status();
   const auto selected = dynamic_cast<const Provider *>(provider);
   if (!selected) return {false, {"feature observation belongs to a different provider"}};
   return selected->feature_status();
 }
 
-extern "C" void spike_timing_provider_instruction_context_v1(void *opaque,
+extern "C" void spike_timing_provider_instruction_context(void *opaque,
     const merlin_timing::InstructionContextV1 *context) {
   if(!opaque || !context)return;
   auto selected=dynamic_cast<Provider *>(static_cast<spike_timing::TargetProvider *>(opaque));
   if(selected)selected->instruction_context(*context);
 }
-extern "C" void spike_timing_provider_immutable_suffix_v1(void *opaque,
+extern "C" void spike_timing_provider_immutable_suffix(void *opaque,
     const merlin_timing::ImmutableInstructionSuffixV1 *suffix) {
   if(!opaque || !suffix)return;
   auto selected=dynamic_cast<Provider *>(static_cast<spike_timing::TargetProvider *>(opaque));
   if(selected)selected->immutable_suffix(*suffix);
 }
 
-extern "C" spike_timing::TargetProvider *spike_timing_create_posted_provider_v1(
+extern "C" spike_timing::TargetProvider *spike_timing_create_posted_provider(
     spike_timing::Services *s,merlin_timing::PostedTimeline *timeline) {
  if(!s||!timeline)return nullptr;
  try{
@@ -666,81 +662,60 @@ extern "C" spike_timing::TargetProvider *spike_timing_create_posted_provider_v1(
 }
 
 // Optional diagnostic capability, unrelated to physical/model qualification.
-extern "C" bool spike_timing_provider_stage_origins_v1(const spike_timing::TargetProvider *provider) {
+extern "C" bool spike_timing_provider_stage_origins(const spike_timing::TargetProvider *provider) {
  return dynamic_cast<const PostedProvider *>(provider)!=nullptr;
 }
 
 // Optional read-only native observation ABI. Does not repeat a memory access,
 // manufacture source/MSHR identity, or confer timing qualification.
-extern "C" void spike_timing_provider_memory_milestones_v2(void *opaque,
+extern "C" void spike_timing_provider_memory_milestones(void *opaque,
     const merlin_timing::MemoryMilestoneQueryV2 *query){
  if(!opaque||!query)return;
  auto selected=dynamic_cast<PostedProvider*>(static_cast<spike_timing::TargetProvider*>(opaque));
  if(selected)selected->memory_lookup_query(*query);
 }
-extern "C" void spike_timing_provider_write_transactions_v1(void*opaque,const spike_timing::WriteTransactionServiceV1*service){
+extern "C" void spike_timing_provider_write_transactions(void*opaque,const spike_timing::WriteTransactionService*service){
  if(!opaque||!service)return;
  auto selected=dynamic_cast<PostedProvider*>(static_cast<spike_timing::TargetProvider*>(opaque));
  if(selected)selected->write_transactions(*service);
 }
-extern "C" void spike_timing_provider_write_transactions_v2(void*opaque,const spike_timing::WriteTransactionServiceV2*service){
- if(!opaque||!service)return;
- auto selected=dynamic_cast<PostedProvider*>(static_cast<spike_timing::TargetProvider*>(opaque));
- if(selected)selected->write_transactions(*service);
-}
-extern "C" void spike_timing_provider_full_write_packets_v3(void*opaque,const spike_timing::FullWritePacketServiceV3*service){
+extern "C" void spike_timing_provider_full_write_packets(void*opaque,const spike_timing::FullWritePacketService*service){
  if(!opaque||!service)return;
  auto selected=dynamic_cast<PostedProvider*>(static_cast<spike_timing::TargetProvider*>(opaque));
  if(selected)selected->full_write_packets(*service);
 }
-extern "C" void spike_timing_provider_cold_writes_v4(void*opaque,const spike_timing::ColdWriteServiceV4*service){
- if(!opaque||!service)return;
- auto selected=dynamic_cast<PostedProvider*>(static_cast<spike_timing::TargetProvider*>(opaque));
- if(selected)selected->cold_writes(*service);
-}
-extern "C" void spike_timing_provider_cold_writes_v5(void*opaque,const spike_timing::ColdWriteServiceV5*service){
- if(!opaque||!service)return;
- auto selected=dynamic_cast<PostedProvider*>(static_cast<spike_timing::TargetProvider*>(opaque));
- if(selected)selected->cold_writes(*service);
-}
-extern "C" void spike_timing_provider_cold_writes_v6(void*opaque,const spike_timing::ColdWriteServiceV6*service){
+extern "C" void spike_timing_provider_cold_writes(void*opaque,const spike_timing::ColdWriteService*service){
  if(!opaque||!service)return;
  auto selected=dynamic_cast<PostedProvider*>(static_cast<spike_timing::TargetProvider*>(opaque));
  if(selected)selected->cold_writes(*service);
 }
 
-extern "C" void spike_timing_provider_masked_writes_v9(void*opaque,const spike_timing::MaskedWriteServiceV9*service){
+extern "C" void spike_timing_provider_masked_writes(void*opaque,const spike_timing::MaskedWriteService*service){
  if(!opaque||!service)return;
  auto selected=dynamic_cast<PostedProvider*>(static_cast<spike_timing::TargetProvider*>(opaque));
  if(selected)selected->masked_writes(*service);
 }
 
-extern "C" void spike_timing_provider_masked_writes_v8(void*opaque,const spike_timing::MaskedWriteServiceV8*service){
- if(!opaque||!service)return;
- auto selected=dynamic_cast<PostedProvider*>(static_cast<spike_timing::TargetProvider*>(opaque));
- if(selected)selected->masked_writes(*service);
-}
-
-extern "C" void spike_timing_provider_read_allocations_v7(void*opaque,const spike_timing::ReadAllocationServiceV7*service){
+extern "C" void spike_timing_provider_read_allocations(void*opaque,const spike_timing::ReadAllocationService*service){
  if(!opaque||!service)return;
  auto selected=dynamic_cast<PostedProvider*>(static_cast<spike_timing::TargetProvider*>(opaque));
  if(selected)selected->read_allocations(*service);
 }
-extern "C" bool spike_timing_provider_submit_read_allocations_v7(void*opaque,const spike_timing::ReadAllocationEffectsV7*batch,
- const merlin_timing::StageOrigin*origin,merlin_timing::Cycle at,void*cookie,spike_timing::ReadAllocationReadyV7 ready){
+extern "C" bool spike_timing_provider_submit_read_allocations(void*opaque,const spike_timing::ReadAllocationEffectsV7*batch,
+ const merlin_timing::StageOrigin*origin,merlin_timing::Cycle at,void*cookie,spike_timing::ReadAllocationReady ready){
  if(!opaque||!batch||!origin||!ready)return false;
  auto selected=dynamic_cast<PostedProvider*>(static_cast<spike_timing::TargetProvider*>(opaque));
  return selected&&selected->submit_read_allocations(*batch,*origin,at,cookie,ready);
 }
-extern "C" bool spike_timing_provider_submit_cpu_read_v10(void*opaque,const spike_timing::CpuReadAdmissionV10*request,
- const merlin_timing::StageOrigin*origin,merlin_timing::Cycle at,void*cookie,spike_timing::ClassifyCpuReadV10 classify,spike_timing::ReadAllocationReadyV7 ready){
+extern "C" bool spike_timing_provider_submit_cpu_read(void*opaque,const spike_timing::CpuReadAdmission*request,
+ const merlin_timing::StageOrigin*origin,merlin_timing::Cycle at,void*cookie,spike_timing::ClassifyCpuRead classify,spike_timing::ReadAllocationReady ready){
  if(!opaque||!request||!origin||!classify||!ready)return false;
  auto selected=dynamic_cast<PostedProvider*>(static_cast<spike_timing::TargetProvider*>(opaque));
  return selected&&selected->submit_cpu_read(*request,*origin,at,cookie,classify,ready);
 }
 
-extern "C" bool spike_timing_provider_source_actors_v1(void*opaque,const spike_timing::SourceActorSinkV1*sink){
- if(!opaque||!sink||sink->version!=1||sink->size!=sizeof(*sink)||!sink->edge||!sink->role)return false;
+extern "C" bool spike_timing_provider_source_actors(void*opaque,const spike_timing::SourceActorSink*sink){
+ if(!opaque||!sink||sink->size!=sizeof(*sink)||!sink->edge||!sink->role)return false;
  auto provider=dynamic_cast<PostedProvider*>(static_cast<spike_timing::TargetProvider*>(opaque));
  if(!provider)return false;
  provider->source_actors(*sink);return true;
