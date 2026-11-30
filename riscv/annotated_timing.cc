@@ -12,6 +12,7 @@
 #include "source_actor_activity.hpp"
 #include "fp_operand_timing.hpp"
 #include "../timing/integer_divider_timing.hpp"
+#include "../timing/integer_multiplier_timing.hpp"
 #include "../timing/bitmanip_alu_timing.hpp"
 #include "processor.h"
 #include <dlfcn.h>
@@ -116,6 +117,7 @@ public:
   bool access_overflow = false, command_pending = false, trapped = false;
   bool fp_special = false;
   std::optional<IntegerDividerService>divider_service;
+  std::optional<IntegerMultiplierService>multiplier_service;
   std::array<std::uint64_t, 4> command{};
   std::vector<MemoryEffect> accesses;
   std::function<unsigned(std::uint64_t, std::size_t)> memory_kind;
@@ -519,6 +521,10 @@ public:
       cost.latency = IntegerDividerBound::latency;
       cost.occupancy = IntegerDividerBound::occupancy;
     }
+    // Operand-sensitive multiply: the per-instruction service replaces these
+    // placeholders; an instruction without observed operands keeps the bound.
+    if (kind == "cpu.multiply") if (const auto selected = integer_multiplier_selection(model))
+      cost.latency = cost.occupancy = 8 + selected->response_cycles;
     if(kind=="cpu.bitmanip"&&bitmanip_alu_service(model)){
       cost.latency=BitmanipAluService::latency;cost.occupancy=BitmanipAluService::occupancy;
     }
@@ -591,6 +597,11 @@ public:
     if(std::string(decoded.kind)=="cpu.divide")if(const auto service=integer_divider_bound(model);service&&service->operand_sensitive){
       const auto*state=processor->get_state();
       divider_service=integer_divider_service(bits,state->XPR[(bits>>15)&31],state->XPR[(bits>>20)&31]);
+    }
+    multiplier_service.reset();
+    if(std::string(decoded.kind)=="cpu.multiply")if(const auto selected=integer_multiplier_selection(model)){
+      const auto*state=processor->get_state();
+      multiplier_service=integer_multiplier_service(bits,state->XPR[(bits>>15)&31],state->XPR[(bits>>20)&31],selected->response_cycles);
     }
     fp_special = false;
     if (model.fp_operand_timing && decoded.known &&
@@ -855,6 +866,7 @@ public:
         (std::string(decoded.kind) == "cpu.fp_divide" || std::string(decoded.kind) == "cpu.fp_sqrt"))
       unsafe("counter-derived FP timing class is outside the timing trace contract");
     if(temporal&&divider_service)unsafe("counter-derived integer divide timing operands outside timing contract");
+    if(temporal&&multiplier_service)unsafe("counter-derived integer multiply timing operands outside timing contract");
     // A harness may spill its opening cycle value for subtraction after the
     // window. Track those actual bytes instead of rejecting every such spill.
     // Loads propagate labels; control, address, device input and state uses
@@ -929,6 +941,9 @@ public:
       add_feature("cpu.divide.source_service_cycles",divider_service->latency);
       if(event_trace&&windows.size()==model.scope_window&&(counter_pending||pc==model.scope_begin_pc))
         event_trace->divider(pc,bits,instructions,*divider_service);
+    }
+    if(multiplier_service){cost.latency=multiplier_service->latency;cost.occupancy=multiplier_service->occupancy;
+      add_feature("cpu.multiply.source_service_cycles",multiplier_service->states);
     }
     auto latency = cost.latency;
     if (issue_resource) demands.push_back({*issue_resource, 1, issue_cost});
@@ -1088,6 +1103,10 @@ public:
           ",\"maximum_request_to_valid_cycles\":67,\"response_ready\":\"assumed_immediate\","
           "\"scope\":\"MulDiv request acceptance to response availability and ready-state release\","
           "\"limitations\":\"No core writeback/arbitration or backpressure bound; whole-SoC estimate is not an upper bound\"}") : "null")
+        << ",\"integer_multiplier_service\":" << (integer_multiplier_selection(model) ?
+          (std::string("{\"mode\":\"selected_operand_early_out_service\",\"mul_unroll\":8,\"response_cycles\":")+
+          std::to_string(integer_multiplier_selection(model)->response_cycles)+",\"response_ready\":\"assumed_immediate\","
+          "\"scope\":\"MulDiv request through s_mul early-out, the s_done_mul response and the dependent's execute edge\"}") : "null")
         << ",\"bitmanip_alu_service\":" << (bitmanip_alu_service(model)?
           "{\"mode\":\"selected_source_ALU_pipeline\",\"latency_cycles\":1,\"occupancy_cycles\":1,\"qualification\":\"not_established\"}":"null")
         << ",\"posted_source_timeline\":" << (posted_timeline ?
