@@ -231,6 +231,58 @@ public gSIM validation should compare dependent quotient/remainder chains with
 worst-case signed and early-out unsigned operands, then a multiply immediately
 following division to expose shared-unit release. Do not fit private labels.
 
+### Rocket integer-multiplier operand service
+
+`cpu.integer_multiplier_service` may select
+`merlin.rocket_integer_multiplier_operand_service` with `xlen: 64`,
+`mul_unroll: 8`, `early_out: true`, `response_cycles`, `response_ready:
+"assumed_immediate"` and SHA256 pins `rtl_sha256` and `source_sha256`
+(`Multiplier.scala`). It replaces the `cpu.multiply.*` prices, which must then
+be absent, and requires the one unqueued MulDiv unit shared with divide.
+
+The observer reads the actual rs1 before execution. Each `s_mul` cycle
+consumes eight rs1 bits; MUL starts at count 0 and MULW at count 4 (fastMulW).
+At count c (not 0, not 7) the unit leaves early when the rs1 bits it has not
+consumed are zero; MULH, MULHSU and MULHU never do, and count 7 always
+finishes. So a 64-bit MUL takes 2 to 8 `s_mul` cycles and MULW 1 to 4. Latency
+and MulDiv occupancy are those cycles plus `response_cycles`: 2 for the
+selected core, the `s_done_mul` response cycle (whose long-latency writeback
+clears and bypasses the scoreboard) and the dependent's or next request's
+execute edge. WB-port arbitration is assumed immediate.
+`cpu.multiply.source_service_cycles` counts `s_mul` cycles.
+`timing/tests/run_integer_multiplier.py` compares the service with a
+register-level interpreter of `Multiplier.scala` that also reproduces the
+architectural products.
+
+The optional price `cpu.load.subword_bypass_cycles` adds Rocket's slow load
+bypass to byte and halfword scalar loads (`fastLoadWord` without
+`fastLoadByte`); word and doubleword loads keep the plain load latency.
+
+### Optional outer memory port and cold-cache start
+
+`memory.dram_service` may select `merlin.outer_memory_port_service` with
+`beat_bytes`, `request_cycles` and `source_receipt_sha256`. It replaces
+`memory.dram_latency_cycles` and `memory.dram_per_byte_cycles` (which must be
+absent) and the aggregate `memory.shared` byte service. A transfer below the
+last cache costs `request_cycles` to its first beat, then one cycle per
+`beat_bytes`; the beats occupy `memory.dram.read` (TileLink D / AXI R) or
+`memory.dram.write` (TileLink A PutFull / AXI W), two separate capacity-one
+resources the model must declare. The request latency holds no resource, so
+misses overlap up to the bound their owner imposes: the Gemmini source service
+keeps its ten L2 demand MSHRs and sends GrantData and dirty PutFull beats to
+the matching channel. Features `modeled.dram.{read,write}_beats` count beats.
+
+`memory.initial_state` may select `merlin.loadmem_cold_caches` with only a
+`source_receipt_sha256`. It matches a run whose program is written straight
+into the backing memory (`+loadmem`: `testchip_tsi_t::write_chunk` calls
+`load_mem_write`, so no TileLink write reaches the L2): every cache starts
+empty and nothing is replayed. `merlin.tsi_elf_cache_bootstrap` instead
+replays a serial-port (TSI) load of the ELF, `.bss` zero-fill included, into
+the L2, which matches a run without `+loadmem`.
+
+`timing/tests/run_dram_service.py` covers both selections and the unchanged
+aggregate path.
+
 ### Optional committed context and scoped accounting
 
 Optional V1 context/suffix callbacks preserve the base provider ABI. Context binds
