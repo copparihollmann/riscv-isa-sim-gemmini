@@ -82,6 +82,17 @@ private:
     merlin_timing::Cycle request_accept_cycles;
   };
   std::optional<FetchRefill> fetch_refill_;
+  // Selected outer memory port: request-to-first-beat latency, then one beat
+  // per cycle on independent read-data (TileLink D / AXI R) and write-data
+  // (TileLink A PutFull / AXI W) channels. Only beats reserve a channel, so
+  // any number of requests may be outstanding; the L2's demand MSHRs bound
+  // that number where the source service owns the miss.
+  struct DramService {
+    merlin_timing::Cycle request;
+    std::uint64_t beat_bytes;
+    merlin_timing::ResourceId read, write;
+  };
+  std::optional<DramService> dram_service_;
   struct DeviceReadPipeline {
     std::string cache;
     merlin_timing::Cycle scalar_lookup, stages;
@@ -139,7 +150,7 @@ private:
     std::vector<Lookup> device_lookups;
     std::map<std::string, std::uint64_t> boundary_bytes;
     std::map<std::string, merlin_timing::Cycle> probe_cycles, probe_responses;
-    merlin_timing::Cycle latency = 0, bus = 0;
+    merlin_timing::Cycle latency = 0, bus = 0, bus_write = 0;
     bool complete = true;
   };
   void finish_walk(Walk&);

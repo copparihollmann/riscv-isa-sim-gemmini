@@ -245,6 +245,30 @@ MemorySystem::MemorySystem(const Model &model, merlin_timing::Engine &engine,
       throw std::invalid_argument("read allocations require explicit selected victim topology and Directory/MSHR/SourceD split");
     read_allocations_selected_=true;read_allocation_cache_=r.get<std::string>("cache");
   }
+  if(const auto selected=model.document.get_child_optional("memory.dram_service")){
+    const auto &r=*selected;
+    const std::set<std::string> expected{"schema","beat_bytes","request_cycles","source_receipt_sha256"};
+    std::set<std::string> keys;
+    for(const auto &entry:r){
+      if(!entry.second.empty())throw std::invalid_argument("nested outer memory port selection");
+      keys.insert(entry.first);
+    }
+    const auto beat=keys==expected?positive(r,"beat_bytes",4096):0;
+    const auto request=keys==expected?r.get<std::uint64_t>("request_cycles"):0;
+    const auto read=model.resource("memory.dram.read"),write=model.resource("memory.dram.write");
+    const auto single=[&](std::optional<merlin_timing::ResourceId> id){
+      return id&&std::any_of(model.resources.begin(),model.resources.end(),
+          [&](const auto &spec){return spec.id==*id&&spec.capacity==1;});
+    };
+    if(keys!=expected||r.get<std::string>("schema")!="merlin.outer_memory_port_service"||(beat&(beat-1))||
+       request>4096||!is_digest(r.get<std::string>("source_receipt_sha256"))||!single(read)||!single(write)||*read==*write)
+      throw std::invalid_argument("outer memory port needs exact beat/request law and one read and one write data channel");
+    for(const auto &line:lines_)if(line.second%beat)throw std::invalid_argument("cache line is not a whole number of outer beats");
+    if(model.parameter("memory.dram_latency_cycles")||model.parameter("memory.dram_per_byte_cycles"))
+      throw std::invalid_argument("outer memory port replaces the aggregate DRAM latency and byte prices");
+    dram_service_=DramService{request,beat,*read,*write};
+    feature_("modeled.dram.read_beats",0);feature_("modeled.dram.write_beats",0);
+  }
   if (const auto selected = model.document.get_child_optional("memory.fetch_refill_timeline")) {
     const auto &r=*selected;
     const auto found=paths_.find("cpu_fetch");
@@ -285,6 +309,17 @@ void MemorySystem::bootstrap_primary_elf(const std::string &elf) {
   const auto selected=model_.document.get_child_optional("memory.initial_state");
   if(!selected)return;
   const auto &s=*selected;
+  if(s.get<std::string>("schema","")=="merlin.loadmem_cold_caches"){
+    // +loadmem writes the program straight into the backing DRAM model
+    // (testchip_tsi_t::write_chunk -> load_mem_write); no TileLink write
+    // reaches the L2, so every cache starts empty before the guest's first
+    // instruction. Nothing is warmed and no resource is reserved here.
+    if(s.size()!=2||!is_digest(s.get<std::string>("source_receipt_sha256")))
+      throw std::invalid_argument("loadmem cold-cache start needs only its source receipt");
+    bootstrap_report_="{\"status\":\"applied\",\"execution_domain\":\"selected_gsim_loadmem\",\"scope\":\"before_guest_timing\",\"source_receipt_sha256\":"+json_string(s.get<std::string>("source_receipt_sha256"))+",\"resident_lines\":0}";
+    feature_("modeled.loader_bootstrap.cold_caches",1);
+    return;
+  }
   if(s.size()!=8 || s.get<std::string>("schema")!="merlin.tsi_elf_cache_bootstrap" ||
       s.get<std::string>("loader")!="elf64_le_riscv_exec_pt_load" ||
       s.get<std::string>("cache")!="l2" || s.get<unsigned>("chunk_align")!=4 ||
@@ -367,8 +402,16 @@ void MemorySystem::cache_access(std::uint64_t address, std::uint64_t bytes, bool
       else walk.complete = false;
       if (region == last_region) break;
     }
-    charge(walk, "memory.dram_latency_cycles");
-    charge(walk, "memory.dram_per_byte_cycles", bytes, true);
+    if (dram_service_) {
+      const auto beats = (bytes + dram_service_->beat_bytes - 1) / dram_service_->beat_bytes;
+      if (!add(walk.latency, dram_service_->request) || !add(walk.latency, beats) || !add(walk.bus, beats) ||
+          (write && !add(walk.bus_write, beats)))
+        walk.complete = false;
+      feature_(write ? "modeled.dram.write_beats" : "modeled.dram.read_beats", beats);
+    } else {
+      charge(walk, "memory.dram_latency_cycles");
+      charge(walk, "memory.dram_per_byte_cycles", bytes, true);
+    }
     feature_("modeled.dram_request_bytes", bytes);
     return;
   }
@@ -547,7 +590,7 @@ void MemorySystem::cache_access(std::uint64_t address, std::uint64_t bytes, bool
           walk.visited=std::move(release.visited);walk.byte_coverage=std::move(release.byte_coverage);
           walk.complete&=release.complete;walk.shared_lookup|=release.shared_lookup;
           walk.reads.insert(release.reads.begin(),release.reads.end());
-          if(!add(walk.latency,release.latency)||!add(walk.bus,release.bus))walk.complete=false;
+          if(!add(walk.latency,release.latency)||!add(walk.bus,release.bus)||!add(walk.bus_write,release.bus_write))walk.complete=false;
           for(const auto&entry:release.boundary_bytes)walk.boundary_bytes[entry.first]+=entry.second;
           walk.effects.demands.insert(walk.effects.demands.end(),release.effects.demands.begin(),release.effects.demands.end());
           if(!release.probe_cycles.empty()||!release.probe_responses.empty()||!release.read_allocations.empty()){
@@ -592,6 +635,7 @@ void MemorySystem::cache_access(std::uint64_t address, std::uint64_t bytes, bool
         // Replace the single native LLC lookup here, before later joins, by
         // Directory1+MSHRplan1. SourceD read stages remain a separate actor.
         walk.latency=walk.latency-lower-*original+2;walk.bus-=byte_service;
+        walk.bus_write-=std::min(walk.bus_write,m.release_bus);
         walk.read_allocations.push_back(std::move(*allocation));
         feature_("modeled.read_allocations.source_owned",1);
       }
@@ -801,7 +845,7 @@ bool MemorySystem::write_source_owned(const WriteTransactionV1&r,const WriteUsef
   if((!prior||*prior>r.accepted)&&!((full_packet||miss)&&typed_full_packet_slots_.count(slot)))return deny("typed write cache line publication is pending");
   if(cold){
     if(preview.dirty_eviction&&(!release_writes||!typed_dirty_victim_selected_))return deny("cold write dirty victim outer-A/ReleaseAck timeline unsupported");
-    if(!model_.cycles("memory.dram_latency_cycles")||!model_.cycles("memory.dram_per_byte_cycles",64)||!model_.resource("memory.shared"))
+    if(!dram_service_&&(!model_.cycles("memory.dram_latency_cycles")||!model_.cycles("memory.dram_per_byte_cycles",64)||!model_.resource("memory.shared")))
       return deny("cold write lower memory service is unspecified");
     // A tag eviction with a private client needs a shoot-down, not the
     // resident target-line probe law. Refuse before any RNG/tag mutation.
@@ -872,8 +916,9 @@ bool MemorySystem::write_source_owned(const WriteTransactionV1&r,const WriteUsef
     if(*out.source_request.latency!=device_write_request_pipeline_->stages+m.fill_latency+m.release_latency)
       return deny("cold write source/lower service decomposition is not exact");
     out.source_request.latency=device_write_request_pipeline_->stages;
-    const auto shared=*model_.resource("memory.shared");auto&demands=out.source_request.demands;
-    demands.erase(std::remove_if(demands.begin(),demands.end(),[&](const auto&d){return d.resource==shared;}),demands.end());
+    const auto shared=dram_service_?std::optional<merlin_timing::ResourceId>{}:model_.resource("memory.shared");auto&demands=out.source_request.demands;
+    demands.erase(std::remove_if(demands.begin(),demands.end(),[&](const auto&d){
+      return (shared&&d.resource==*shared)||(dram_service_&&(d.resource==dram_service_->read||d.resource==dram_service_->write));}),demands.end());
     feature_(m.acquire_block?"modeled.typed_write.cold.acquire_block":"modeled.typed_write.cold.permission_only",1);
     if(m.evicted_line)feature_(m.dirty_eviction?"modeled.typed_write.cold.dirty_victims":"modeled.typed_write.cold.clean_victims",1);
   }
@@ -919,7 +964,12 @@ void MemorySystem::finish_walk(Walk&walk) {
   // existing hazards, without charging this pipeline as serialized probe work.
   for (const auto &entry:walk.probe_responses)
     walk.latency=std::max(walk.latency,entry.second);
-  if (walk.bus) {
+  if (walk.bus && dram_service_) {
+    // Data beats only: the request latency holds no channel.
+    const auto writes = std::min(walk.bus_write, walk.bus), reads = walk.bus - writes;
+    if (reads) walk.effects.demands.push_back({dram_service_->read, 1, reads});
+    if (writes) walk.effects.demands.push_back({dram_service_->write, 1, writes});
+  } else if (walk.bus) {
     const auto resource = model_.resource("memory.shared");
     if (resource) walk.effects.demands.push_back({*resource, 1, walk.bus});
     else walk.complete = false;

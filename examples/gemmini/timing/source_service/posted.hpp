@@ -1017,11 +1017,17 @@ class PostedSourceObserver {
    once(accepted);s_.feature(port==PostedColdWrite::Port::sourcec_read?"target.posted.cold_sourcec_read":
        port==PostedColdWrite::Port::sinkd_noop?"target.posted.cold_sinkd_noop":"target.posted.cold_sinkd_data",1);
  }
- void cold_outer_bus(Cycle at,Token accepted,std::optional<merlin_timing::StageOrigin>origin={}){
-   Stage beat;beat.origin=origin;if(beat.origin)beat.origin->actor+=".outer_data_beat";beat.earliest=at;beat.latency=0;beat.demands={{s_.resource("memory.shared"),1,Cycle{1}}};
+ // A selected outer memory port has separate write-data (TileLink A PutFull)
+ // and read-data (TileLink D GrantData) channels; otherwise one shared bus.
+ merlin_timing::ResourceId outer_channel(bool write){
+   if(!s_.number("memory.dram_service.beat_bytes"))return s_.resource("memory.shared");
+   return s_.resource(write?"memory.dram.write":"memory.dram.read");
+ }
+ void cold_outer_bus(Cycle at,Token accepted,std::optional<merlin_timing::StageOrigin>origin={},bool write=false){
+   Stage beat;beat.origin=origin;if(beat.origin)beat.origin->actor+=".outer_data_beat";beat.earliest=at;beat.latency=0;beat.demands={{outer_channel(write),1,Cycle{1}}};
    const auto event=beat.event(at);const auto start=s_.engine.earliest_stage_start(event);
    if(!start){fail("cold outer beat service unknown");return;}
-   if(*start>at){q_.post(*start,{},[this,accepted,origin](auto&,auto t){cold_outer_bus(t,accepted,origin);},Q::Kind::memory_accept);return;}
+   if(*start>at){q_.post(*start,{},[this,accepted,origin,write](auto&,auto t){cold_outer_bus(t,accepted,origin,write);},Q::Kind::memory_accept);return;}
    const auto result=s_.engine.submit_detached(event);
    if(result.start!=std::optional<Cycle>{at}){fail("cold outer beat admission changed");return;}once(accepted);
  }
@@ -1093,6 +1099,7 @@ class PostedSourceObserver {
        services->port=[this,origin](auto address,auto port,auto at,auto accepted){cold_cache_port(address,port,at,accepted,false,false,origin);};
        services->lower=[this,origin](auto latency,auto bus,auto at,auto returned){cold_lower(latency,bus,at,returned,origin);};
        services->bus=[this,origin](auto at,auto accepted){cold_outer_bus(at,accepted,origin);};
+       services->outer_a=[this,origin](auto at,auto accepted){cold_outer_bus(at,accepted,origin,true);};
        PostedColdWrite::Ready completed;PostedColdWrite::Lower lower;
        if(writeback){completed=[this,writeback](Cycle at){writeback_publication(writeback,at);};
          lower=[this,writeback](Cycle latency,Cycle bus,Cycle at,Token returned){writeback_start(writeback,latency,bus,at,returned);};}
@@ -2149,7 +2156,8 @@ class PostedSourceObserver {
      cold_write_=std::make_unique<PostedColdWrite>(q_,
        [this](auto address,auto port,auto at,auto accepted){cold_cache_port(address,port,at,accepted);},
        [this](auto latency,auto bus,auto at,auto returned){cold_lower(latency,bus,at,returned);},
-       [this](auto at,auto accepted){cold_outer_bus(at,accepted);});
+       [this](auto at,auto accepted){cold_outer_bus(at,accepted);},
+       [this](auto at,auto accepted){cold_outer_bus(at,accepted,{},true);});
    }
    if(const auto selected=s_.number("target.scheduling.source_ordered_pool_readout")){
      if(*selected!=1||!h.source_ordered_pool_readout||!readout_frontend_||!one_beat_writer_||

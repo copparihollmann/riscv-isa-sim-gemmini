@@ -17,7 +17,9 @@ class PostedColdWrite {
  using Lower=std::function<void(Cycle,Cycle,Cycle,Token)>;
  using Bus=std::function<void(Cycle,Token)>;
  using Ready=std::function<void(Cycle)>;
- struct OwnedServices{CachePort port;Lower lower;Bus bus;};
+ // bus carries memory D data beats; outer_a, when present, the dirty
+ // PutFull A data beats (otherwise they share bus).
+ struct OwnedServices{CachePort port;Lower lower;Bus bus;Bus outer_a;};
  struct Fill {bool first_allowed=false;std::function<void(std::size_t,Cycle)>published;};
  private:
  struct Lease{std::uint64_t set;Token publication;Ready admitted;bool published=false,source_closed=true;};
@@ -29,7 +31,7 @@ class PostedColdWrite {
  struct C{std::shared_ptr<Miss>miss;std::size_t next=0;};
  struct ABeat{std::shared_ptr<Miss>miss;std::size_t beat;Token consumed;};
  struct ARead{std::shared_ptr<Miss>miss;Token consumed;};
- Q&q_;CachePort port_;Lower lower_;Bus bus_;
+ Q&q_;CachePort port_;Lower lower_;Bus bus_,outer_a_;
  PostedRegisteredTransport source_a_,source_c_,cork_cack_,cork_grant_,sink_d_,source_e_;
  std::size_t live_=0,peak_=0,sinks_=0,sink_peak_=0;
  std::map<std::uint64_t,std::shared_ptr<Lease>>leases_;
@@ -131,7 +133,8 @@ class PostedColdWrite {
    if(a_inflight_)return;
    if(!a_dirty_.empty()&&(!a_frame_||a_dirty_.front().miss==a_frame_)){
      auto beat=a_dirty_.front();a_dirty_.pop_front();if(!a_frame_)a_frame_=beat.miss;a_inflight_=true;
-     auto accepted=token();(beat.miss->services?beat.miss->services->bus:bus_)(at,accepted);
+     const auto&services=beat.miss->services;
+     auto accepted=token();(services?(services->outer_a?services->outer_a:services->bus):(outer_a_?outer_a_:bus_))(at,accepted);
      q_.post(at,{accepted},[this,beat](auto&,auto t){
        q_.complete(beat.consumed);last_a_=t;a_inflight_=false;kick_c(t+1);
        if(beat.beat==7){
@@ -213,7 +216,7 @@ class PostedColdWrite {
    else{q_.post(at+2,{},[this,c](auto&,auto t){enqueue_c(c,0,t);},Q::Kind::source_arrival);kick_c(at+1);}
  }
  public:
- PostedColdWrite(Q&q,CachePort port,Lower lower,Bus bus={}):q_(q),port_(std::move(port)),lower_(std::move(lower)),bus_(std::move(bus)),
+ PostedColdWrite(Q&q,CachePort port,Lower lower,Bus bus={},Bus outer_a={}):q_(q),port_(std::move(port)),lower_(std::move(lower)),bus_(std::move(bus)),outer_a_(std::move(outer_a)),
  source_a_(q,{{2,false}}),source_c_(q,{{12,false}}),cork_cack_(q,{{2,false}}),cork_grant_(q,{{2,false}}),sink_d_(q,{{2,false}}),source_e_(q,{{2,false}}){
    if(!port_||!lower_)throw std::invalid_argument("cold write requires actual port/lower owners");
    if(!bus_)bus_=[this](Cycle,Token done){q_.complete(done);};
