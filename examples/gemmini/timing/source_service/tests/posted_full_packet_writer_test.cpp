@@ -74,6 +74,6 @@ int main(){
  assert(blocks.completed(next)<blocks.completed(ack1)&&blocks.completed(ack1)&&blocks.completed(ack2));
  Q wrong({4096,4096,100000});PostedRegisteredTransport wa(wrong,{{2,false}}),wd(wrong,{{2,false}});PostedFullPacketWriter invalid(wrong,wa,wd,40);
  invalid.push_block({9,1,3},0);while(wrong.step(true)){}assert(wrong.progress().failed&&invalid.peak_transactions()==0);
- spike_timing::FullWritePacketV3 packet;packet.address=0x81000000;packet.transaction_bytes=64;packet.beat_bytes=16;
+ spike_timing::FullWritePacket packet;packet.address=0x81000000;packet.transaction_bytes=64;packet.beat_bytes=16;
  assert(spike_timing::full_write_packet_valid(packet));packet.transaction_bytes=48;assert(!spike_timing::full_write_packet_valid(packet));
 }

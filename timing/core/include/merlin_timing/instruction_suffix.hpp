@@ -10,17 +10,17 @@ namespace merlin_timing {
 
 // Immutable image bytes are prospective evidence, never fabricated commits.
 // The producer owns reopening the primary ELF and executable-segment identity.
-struct ImmutableInstructionV1 {
+struct ImmutableInstruction {
   std::uint64_t pc = 0, bits = 0;
   std::uint32_t length = 0;
 };
-struct ImmutableInstructionSuffixV1 {
-  std::uint32_t size = sizeof(ImmutableInstructionSuffixV1), version = 1;
-  InstructionContextV1 current;
+struct ImmutableInstructionSuffix {
+  std::uint32_t size = sizeof(ImmutableInstructionSuffix);
+  InstructionContext current;
   std::uint32_t count = 0;
-  std::array<ImmutableInstructionV1, 32> instructions{};
+  std::array<ImmutableInstruction, 32> instructions{};
 };
-using ObserveImmutableInstructionSuffixV1 = void (*)(void *, const ImmutableInstructionSuffixV1 *);
+using ObserveImmutableInstructionSuffix = void (*)(void *, const ImmutableInstructionSuffix *);
 
 enum class SuffixRole { permitted, closing_barrier, forbidden };
 enum class SuffixProgress { none, pending, closed, invalid };
@@ -32,8 +32,8 @@ enum class SuffixProgress { none, pending, closed, invalid };
 class InstructionSuffixEvidence {
 public:
   template<class Classify>
-  bool arm(const ImmutableInstructionSuffixV1 &source, Classify classify) {
-    if (pending_ || failed_ || source.size != sizeof(source) || source.version != 1 ||
+  bool arm(const ImmutableInstructionSuffix &source, Classify classify) {
+    if (pending_ || failed_ || source.size != sizeof(source) ||
         !valid_instruction_context(source.current) ||
         source.current.phase != InstructionPhase::committed || !source.count ||
         source.count > source.instructions.size() ||
@@ -55,7 +55,7 @@ public:
     source_ = source; position_ = 0; pending_ = true;
     return true;
   }
-  SuffixProgress observe(const InstructionContextV1 &actual) {
+  SuffixProgress observe(const InstructionContext &actual) {
     if (!pending_) return failed_ ? SuffixProgress::invalid : SuffixProgress::none;
     const auto &expected = source_.instructions[position_];
     if (!valid_instruction_context(actual) || actual.phase != InstructionPhase::committed ||
@@ -71,7 +71,7 @@ public:
   bool pending() const { return pending_; }
   bool failed() const { return failed_; }
 private:
-  ImmutableInstructionSuffixV1 source_{};
+  ImmutableInstructionSuffix source_{};
   std::size_t position_ = 0;
   bool pending_ = false, failed_ = false;
 };

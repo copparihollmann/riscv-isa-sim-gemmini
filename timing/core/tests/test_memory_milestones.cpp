@@ -3,13 +3,13 @@
 #include <cassert>
 
 using namespace merlin_timing;
-static MemoryMilestonesV1 request(std::uint64_t id, std::size_t reader,
+static MemoryMilestones request(std::uint64_t id, std::size_t reader,
                                   std::size_t source, Cycle accepted,
                                   std::vector<Cycle> available) {
-  MemoryMilestonesV1 m;
+  MemoryMilestones m;
   m.request = {id, 0x1000 + id * 64, available.size() * 16, reader, 1, accepted};
-  m.fill = MemoryFillIdentityV1{8, m.request.address / 64, id + 32, 1};
-  m.source = MemorySourceLeaseV1{source, 1, accepted, {}};
+  m.fill = MemoryFillIdentity{8, m.request.address / 64, id + 32, 1};
+  m.source = MemorySourceLease{source, 1, accepted, {}};
   m.coverage = MemoryMilestoneCoverage::source_closed;
   m.lookup_complete = accepted;
   m.line_visible = available.back() + 3;

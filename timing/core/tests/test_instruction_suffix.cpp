@@ -2,16 +2,16 @@
 #include <cassert>
 #include <iostream>
 using namespace merlin_timing;
-InstructionContextV1 context(std::uint64_t seq,std::uint64_t pc,std::uint64_t bits,unsigned length=4){
- InstructionContextV1 c;c.sequence=seq;c.pc=pc;c.bits=bits;c.length=length;c.next_pc=pc+length;
+InstructionContext context(std::uint64_t seq,std::uint64_t pc,std::uint64_t bits,unsigned length=4){
+ InstructionContext c;c.sequence=seq;c.pc=pc;c.bits=bits;c.length=length;c.next_pc=pc+length;
  for(unsigned i=0;i<64;++i)c.primary_elf_sha256[i]='a';
  return c;
 }
-ImmutableInstructionSuffixV1 suffix(){
- ImmutableInstructionSuffixV1 s;s.current=context(1,100,11);s.count=3;
+ImmutableInstructionSuffix suffix(){
+ ImmutableInstructionSuffix s;s.current=context(1,100,11);s.count=3;
  s.instructions[0]={104,1,2};s.instructions[1]={106,2,4};s.instructions[2]={110,3,4};return s;
 }
-SuffixRole role(const ImmutableInstructionV1&i){return i.bits==3?SuffixRole::closing_barrier:i.bits==99?SuffixRole::forbidden:SuffixRole::permitted;}
+SuffixRole role(const ImmutableInstruction&i){return i.bits==3?SuffixRole::closing_barrier:i.bits==99?SuffixRole::forbidden:SuffixRole::permitted;}
 int main(){
  auto s=suffix();InstructionSuffixEvidence e;assert(e.arm(s,role));assert(!e.arm(s,role));
  assert(e.observe(context(2,104,1,2))==SuffixProgress::pending);

@@ -1,7 +1,7 @@
 # Selected demand I-cache miss controller
 
 `cpu.instruction_miss_service` selects the Rocket ICache/Frontend local demand
-path around the existing original V10 finite LLC admission. It requires the
+path around the existing original finite LLC admission (`submit_cpu_read`). It requires the
 selected 64-byte line, 128-bit four-beat refill, latency-two ICache, no ITIM,
 and two-entry non-flow/non-pipe tile A/D queues. Source and FIR hashes are
 explicit model inputs. No target or latency is selected by default.

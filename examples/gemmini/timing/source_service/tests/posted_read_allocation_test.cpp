@@ -5,7 +5,7 @@ using namespace gemmini_annotated_spike;
 using Q=merlin_timing::PostedTimeline;using Cycle=merlin_timing::Cycle;
 void path(unsigned bytes,bool acquire,bool pipeline=false){
  Q q({4096,4096,65536});PostedReadAllocationResponse actor(q,pipeline);
- spike_timing::ReadAllocationV7 r;r.miss.line=0x100;r.inner_address=0x4000;r.inner_bytes=bytes;r.inner_acquire=acquire;
+ spike_timing::ReadAllocation r;r.miss.line=0x100;r.inner_address=0x4000;r.inner_bytes=bytes;r.inner_acquire=acquire;
  unsigned accepted=0;std::optional<Cycle>done,input_done;
  assert(actor.push(r,[&](auto address,Cycle at,auto take,auto ready){
    assert(address==r.inner_address+accepted*16&&at==accepted);++accepted;q.complete(take);
@@ -18,13 +18,13 @@ void path(unsigned bytes,bool acquire,bool pipeline=false){
 }
 void invalid(){
  Q q({4096,4096,65536});PostedReadAllocationResponse actor(q);
- spike_timing::ReadAllocationV7 r;r.miss.line=0x100;r.inner_address=0x4030;r.inner_bytes=32;
+ spike_timing::ReadAllocation r;r.miss.line=0x100;r.inner_address=0x4030;r.inner_bytes=32;
  assert(!actor.push(r,[](auto,auto,auto,auto){assert(false);},[](auto){assert(false);},0));
  assert(q.progress().failed&&q.summary().peak_pending==0);
 }
 void pipelined_requests(){
  Q q({4096,4096,65536});PostedReadAllocationResponse actor(q,true);
- spike_timing::ReadAllocationV7 r;r.miss.line=0x100;r.inner_address=0x4000;r.inner_bytes=16;
+ spike_timing::ReadAllocation r;r.miss.line=0x100;r.inner_address=0x4000;r.inner_bytes=16;
  std::vector<Cycle>inputs,responses;
  std::function<void(unsigned,Cycle)>post;
  post=[&](unsigned n,Cycle at){assert(actor.push(r,[&,n](auto,Cycle t,auto take,auto ready){
@@ -37,7 +37,7 @@ void pipelined_requests(){
 }
 void sink_backpressure(){
  Q q({4096,4096,65536});PostedReadAllocationResponse actor(q,true);
- spike_timing::ReadAllocationV7 r;r.miss.line=0x100;r.inner_address=0x4000;r.inner_bytes=16;
+ spike_timing::ReadAllocation r;r.miss.line=0x100;r.inner_address=0x4000;r.inner_bytes=16;
  std::vector<Cycle>inputs,responses;std::function<void(unsigned,Cycle)>post;
  post=[&](unsigned n,Cycle at){assert(actor.push(r,[&](auto,Cycle t,auto take,auto ready){
    q.complete(take);q.post(t+2,{},[ready](auto&q,auto){q.complete(ready);});

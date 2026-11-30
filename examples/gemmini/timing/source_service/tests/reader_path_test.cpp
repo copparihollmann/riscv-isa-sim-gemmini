@@ -20,10 +20,10 @@ void check(bool pressure,unsigned columns,bool registered=false,bool missing=fal
  StagedConfig c{};c.source_identity_ingress=true;c.reservations={8,16,4};c.controller_entries={8,10,2};c.dma_commands={2,2};c.issue_resources={6,7,8};c.controller_resources={9,10,11};c.issue_latency=1;c.issue_occupancy=1;
  c.scratchpad_bank_rows=4096;c.scratchpad_bank_resources={12,13,14,15};c.accumulator_storage_resource=16;c.late_accumulator_write_pipeline=2;
  PostedSourceObserver target(s,q,h,c,0);
- merlin_timing::MemoryMilestoneQueryV2 lookup;
- lookup.opaque=&lookup_mode;lookup.last_observation=[](void*opaque,const merlin_timing::MemoryRequestIdentityV1*r,merlin_timing::MemoryMilestonesV2*out){
+ merlin_timing::MemoryMilestoneQuery lookup;
+ lookup.opaque=&lookup_mode;lookup.last_observation=[](void*opaque,const merlin_timing::MemoryRequestIdentity*r,merlin_timing::MemoryMilestones*out){
    *out={};out->request=*r;out->memory_observation=r->request;
-   out->lookup=merlin_timing::MemoryLookupSnapshotV1{0,64,true,0};
+   out->lookup=merlin_timing::MemoryLookupSnapshot{0,64,true,0};
    const auto mode=*static_cast<int*>(opaque);
    if(mode==2)out->lookup->read_hit_without_probe_or_eviction=false;
    if(mode==3)out->line_pending_at_lookup=true;

@@ -13,7 +13,7 @@ class PostedReadAllocationResponse {
  using Done=std::function<void(Cycle)>;
  using Sink=std::function<void(std::size_t,Cycle,Token)>;
  private:
- struct Pending{spike_timing::ReadAllocationV7 request;Read read;Done done;std::size_t next=0,returned=0;std::optional<Token>inner_e;Done input_done;Sink sink;};
+ struct Pending{spike_timing::ReadAllocation request;Read read;Done done;std::size_t next=0,returned=0;std::optional<Token>inner_e;Done input_done;Sink sink;};
  Q&q_;std::optional<Cycle>last_response_;std::unique_ptr<PostedRegisteredTransport>pipeline_;std::shared_ptr<PostedSourceDPipeline>shared_;
  Token token(){auto t=q_.token();if(!t)throw std::runtime_error("read allocation response token bound");return *t;}
  void finish_response(const std::shared_ptr<Pending>&p,std::size_t beat,Cycle at,std::optional<Token>consumed){
@@ -67,7 +67,7 @@ class PostedReadAllocationResponse {
  explicit PostedReadAllocationResponse(Q&q,bool source_input_retirement=false,std::shared_ptr<PostedSourceDPipeline>shared={}):q_(q),shared_(std::move(shared)){
    if(source_input_retirement&&!shared_)pipeline_=std::make_unique<PostedRegisteredTransport>(q_,std::vector<PostedRegisteredTransport::Spec>{{1,true},{1,true}});
  }
- bool push(const spike_timing::ReadAllocationV7&r,Read read,Done done,Cycle at,Done input_done={},Sink sink={}){
+ bool push(const spike_timing::ReadAllocation&r,Read read,Done done,Cycle at,Done input_done={},Sink sink={}){
    if(!read||!done||r.inner_bytes<16||r.inner_bytes>64||r.inner_bytes%16||r.inner_address%16||
       r.inner_address/64!=r.miss.line||(r.inner_address+r.inner_bytes-1)/64!=r.miss.line||
       (r.inner_acquire&&(r.inner_bytes!=64||r.inner_address%64)))return q_.fail("unsupported original inner read geometry");

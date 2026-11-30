@@ -37,17 +37,17 @@ void check(bool selected,std::uint64_t stride=64,bool cold=false,bool dirty=fals
    facts["target.hardware.mshr_resident_get_no_wait_at_source_d_request"]=1;}
  if(missing)facts.erase("target.hardware.relu_same_accumulator_scale_pipeline");
  std::vector<std::string>unknown;std::vector<Cycle>puts;std::uint64_t counted=0;unsigned native_gets=0,deferred_lookups=0;std::vector<Cycle>lookup_times;
- std::optional<spike_timing::ReadAllocationEffectsV7>native_read;
+ std::optional<spike_timing::ReadAllocationEffects>native_read;
  std::optional<Cycle>parent_prefix_at;std::vector<Cycle>resident_releases;std::optional<Cycle>first_get,last_get;
- struct ReadState{unsigned*released;std::optional<spike_timing::ReadAllocationEffectsV7>*pending;};
+ struct ReadState{unsigned*released;std::optional<spike_timing::ReadAllocationEffects>*pending;};
  spike_timing::Services s{engine,[&](const auto&k)->std::optional<double>{auto i=facts.find(k);return i==facts.end()?std::nullopt:std::optional<double>{i->second};},[](const auto&k){if(k=="memory.shared")return 25ul;return 17+std::stoul(k.substr(k.find_last_of('.')+1));},[](auto){return 0;},
  [&](const auto&effects){
    assert(effects.size()==1);
    if(input_retirement&&!effects[0].write){
      assert(!native_read&&effects[0].bytes>=16&&effects[0].bytes<=64&&effects[0].bytes%16==0);++native_gets;lookup_times.push_back(q.now());
      if(aggregate_probe&&native_gets==1)return spike_timing::SharedEffects{{9600},{},{},Cycle{5}};
-     spike_timing::ReadAllocationEffectsV7 batch;batch.source_request.latency=0;
-     spike_timing::ReadAllocationV7 a;a.resident=true;a.device_resident_no_probe=true;a.inner_address=effects[0].address;a.inner_bytes=effects[0].bytes;
+     spike_timing::ReadAllocationEffects batch;batch.source_request.latency=0;
+     spike_timing::ReadAllocation a;a.resident=true;a.device_resident_no_probe=true;a.inner_address=effects[0].address;a.inner_bytes=effects[0].bytes;
      a.miss.line=a.inner_address/64;a.miss.set=a.miss.line%1024;a.miss.slot=a.miss.set*8;a.miss.generation=1;
      a.source_request=spike_timing::SharedEffects{{9600+a.miss.line%64},{},{},Cycle{2}};batch.allocations.push_back(a);native_read=std::move(batch);
      return spike_timing::SharedEffects{{},{},{},Cycle{0}};
@@ -59,30 +59,30 @@ void check(bool selected,std::uint64_t stride=64,bool cold=false,bool dirty=fals
  StagedConfig c{};c.source_identity_ingress=true;c.reservations={8,16,4};c.controller_entries={8,10,2};c.dma_commands={2,2};c.issue_resources={6,7,8};c.controller_resources={9,10,11};c.issue_latency=1;c.issue_occupancy=1;c.scratchpad_bank_rows=4096;c.scratchpad_bank_resources={12,13,14,15};c.accumulator_storage_resource=16;c.late_accumulator_write_pipeline=2;c.readout_stream=ReadoutStreamConfig{2,6,2,6,5,8,16,16};
  PostedSourceObserver target(s,q,h,c,0);
  spike_timing::FullWritePacketService service;service.opaque=&puts;
- service.admit=[](void*opaque,const spike_timing::FullWritePacketV3*r,spike_timing::WriteTransactionEffectsV2*out){
+ service.admit=[](void*opaque,const spike_timing::FullWritePacket*r,spike_timing::WriteTransactionEffects*out){
    assert(spike_timing::full_write_packet_valid(*r)&&(r->transaction_bytes==32||r->transaction_bytes==64));
    static_cast<std::vector<Cycle>*>(opaque)->push_back(r->accepted);
-   out->base.source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+(r->address-0x81000000)/64)},{},Cycle{2}};return true;
+   out->source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+(r->address-0x81000000)/64)},{},Cycle{2}};return true;
  };
  target.full_write_packets(service);
  if(cold&&!dirty){spike_timing::ColdWriteService cold_service;cold_service.opaque=&puts;
    cold_service.beat=[](void*,const auto*,auto*){return false;};
    cold_service.client_released=[](void*,const auto*,Cycle){return false;};
-   cold_service.packet=[](void*opaque,const spike_timing::FullWritePacketV3*r,spike_timing::WriteTransactionEffectsV6*out){
+   cold_service.packet=[](void*opaque,const spike_timing::FullWritePacket*r,spike_timing::WriteTransactionEffects*out){
      static_cast<std::vector<Cycle>*>(opaque)->push_back(r->accepted);
-     out->resident.base.source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+(r->address-0x81000000)/64)},{},Cycle{2}};
-     spike_timing::WriteMissV5 m;m.line=r->address/64;m.set=m.line%1024;m.slot=m.set;m.generation=1;m.acquire_block=r->transaction_bytes<64;
+     out->source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+(r->address-0x81000000)/64)},{},Cycle{2}};
+     spike_timing::WriteMiss m;m.line=r->address/64;m.set=m.line%1024;m.slot=m.set;m.generation=1;m.acquire_block=r->transaction_bytes<64;
      if(m.acquire_block){m.fill_latency=16;m.fill_bus=4;}out->miss=m;return true;
    };target.cold_writes(cold_service);
  }
  if(dirty&&!victim){assert(cold);spike_timing::ColdWriteService cold_service;cold_service.opaque=&puts;
    cold_service.beat=[](void*,const auto*,auto*){return false;};
    cold_service.client_released=[](void*,const auto*,Cycle){return false;};
-   cold_service.packet=[](void*opaque,const spike_timing::FullWritePacketV3*r,spike_timing::WriteTransactionEffectsV6*out){
+   cold_service.packet=[](void*opaque,const spike_timing::FullWritePacket*r,spike_timing::WriteTransactionEffects*out){
      static_cast<std::vector<Cycle>*>(opaque)->push_back(r->accepted);
      const auto row=(r->address-0x81000000)/64;
-     out->resident.base.source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+row)},{},Cycle{2}};
-     spike_timing::WriteMissV5 m;m.line=r->address/64;m.set=m.line%1024;m.slot=m.set;m.generation=1;
+     out->source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+row)},{},Cycle{2}};
+     spike_timing::WriteMiss m;m.line=r->address/64;m.set=m.line%1024;m.slot=m.set;m.generation=1;
      m.evicted_line=m.line+1024;m.dirty_eviction=true;m.release_writes={merlin_timing::ValueId(7000+row)};
      m.release_latency=24;m.release_bus=8;m.acquire_block=r->transaction_bytes<64;
      if(m.acquire_block){m.fill_latency=16;m.fill_bus=4;}out->miss=m;return true;
@@ -91,14 +91,14 @@ void check(bool selected,std::uint64_t stride=64,bool cold=false,bool dirty=fals
  unsigned released=0;ReadState read_state{&released,&native_read};
  if(victim){assert(cold&&dirty);spike_timing::ColdWriteService cold_service;cold_service.opaque=&released;
    cold_service.beat=[](void*,const auto*,auto*){return false;};
-   cold_service.packet=[](void*,const spike_timing::FullWritePacketV3*r,spike_timing::WriteTransactionEffectsV6*out){
+   cold_service.packet=[](void*,const spike_timing::FullWritePacket*r,spike_timing::WriteTransactionEffects*out){
      const auto row=(r->address-0x81000000)/64;
-     out->resident.base.source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+row)},{},Cycle{2}};
-     spike_timing::WriteMissV5 m;m.line=r->address/64;m.set=m.line%1024;m.slot=m.set*8;m.generation=2;
+     out->source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+row)},{},Cycle{2}};
+     spike_timing::WriteMiss m;m.line=r->address/64;m.set=m.line%1024;m.slot=m.set*8;m.generation=2;
      m.evicted_line=m.line+1024;m.dirty_eviction=true;m.release_writes={merlin_timing::ValueId(7000+row)};
      m.release_latency=24;m.release_bus=8;m.acquire_block=r->transaction_bytes<64;
      if(m.acquire_block){m.fill_latency=16;m.fill_bus=4;}out->miss=m;
-     out->victim=spike_timing::VictimProbeV6{*m.evicted_line,m.set,0,1,8000+row,false,true,0,"source-fixture"};return true;
+     out->victim=spike_timing::VictimProbe{*m.evicted_line,m.set,0,1,8000+row,false,true,0,"source-fixture"};return true;
    };
    cold_service.client_released=[](void*opaque,const auto*,Cycle){++*static_cast<unsigned*>(opaque);return true;};
    target.cold_writes(cold_service);
@@ -110,16 +110,16 @@ void check(bool selected,std::uint64_t stride=64,bool cold=false,bool dirty=fals
      auto&pending=*static_cast<ReadState*>(opaque)->pending;if(!pending)return false;*out=std::move(*pending);pending.reset();return true;
    };
    svc.client_released=[](void*opaque,const auto*,Cycle){++*static_cast<ReadState*>(opaque)->released;return true;};
-   auto old=svc;old.snapshot_revision=3;bool rejected=false;
-   try{target.read_allocations(old);}catch(const std::invalid_argument&){rejected=true;}assert(rejected);
-   old=svc;old.snapshot_revision=4;rejected=false;
-   try{target.read_allocations(old);}catch(const std::invalid_argument&){rejected=true;}assert(rejected);
+   auto incomplete=svc;incomplete.client_released=nullptr;bool rejected=false;
+   try{target.read_allocations(incomplete);}catch(const std::invalid_argument&){rejected=true;}assert(rejected);
+   incomplete=svc;incomplete.size=0;rejected=false;
+   try{target.read_allocations(incomplete);}catch(const std::invalid_argument&){rejected=true;}assert(rejected);
    target.read_allocations(svc);
-   spike_timing::ReadAllocationEffectsV7 batch;batch.source_request=spike_timing::SharedEffects{{},{9200},{},Cycle{3}};
-   spike_timing::ReadAllocationV7 a;a.miss.line=0x85000000/64;a.miss.set=a.miss.line%1024;a.miss.slot=a.miss.set*8;a.miss.generation=2;
+   spike_timing::ReadAllocationEffects batch;batch.source_request=spike_timing::SharedEffects{{},{9200},{},Cycle{3}};
+   spike_timing::ReadAllocation a;a.miss.line=0x85000000/64;a.miss.set=a.miss.line%1024;a.miss.slot=a.miss.set*8;a.miss.generation=2;
    a.miss.evicted_line=a.miss.line+1024;a.miss.dirty_eviction=true;a.miss.acquire_block=true;a.miss.fill_latency=16;a.miss.fill_bus=4;
    a.source_request=spike_timing::SharedEffects{{9200},{9000},{},Cycle{2}};a.miss.release_latency=24;a.miss.release_bus=8;a.miss.release_writes={9100};a.inner_address=a.miss.line*64;a.inner_bytes=64;a.inner_acquire=true;
-   a.victim=spike_timing::VictimProbeV6{*a.miss.evicted_line,a.miss.set,0,1,8100,false,true,0,"source-fixture"};batch.allocations.push_back(a);
+   a.victim=spike_timing::VictimProbe{*a.miss.evicted_line,a.miss.set,0,1,8100,false,true,0,"source-fixture"};batch.allocations.push_back(a);
    if(parent_phase){
      batch.parent_writebacks.push_back({*a.miss.evicted_line*64,64,0,{9000}});
      if(parent_phase==2)batch.source_request.writes.push_back(9000);
@@ -146,8 +146,8 @@ void check(bool selected,std::uint64_t stride=64,bool cold=false,bool dirty=fals
    // Two distinct ready resident lines in the SAME set. The first D sink
    // stalls: MSHR request retirement must not publish its data/cache owner.
    for(unsigned i=0;i<2;++i){
-     spike_timing::ReadAllocationEffectsV7 b;b.source_request.latency=0;
-     spike_timing::ReadAllocationV7 a;a.resident=true;a.device_resident_no_probe=true;
+     spike_timing::ReadAllocationEffects b;b.source_request.latency=0;
+     spike_timing::ReadAllocation a;a.resident=true;a.device_resident_no_probe=true;
      a.miss.line=0x30000+i*1024;a.miss.set=a.miss.line%1024;a.miss.slot=i;a.miss.generation=1;
      a.inner_address=a.miss.line*64;a.inner_bytes=16;a.source_request.latency=0;a.source_request.writes={9500+i};b.allocations.push_back(a);
      auto output=i?&last_get:&first_get;
@@ -185,8 +185,8 @@ void check(bool selected,std::uint64_t stride=64,bool cold=false,bool dirty=fals
  if(beat_forward){
    std::optional<Cycle>zero,offset;
    for(unsigned i=0;i<2;++i){
-     spike_timing::ReadAllocationEffectsV7 b;b.source_request.latency=0;
-     spike_timing::ReadAllocationV7 a;a.miss.line=0x60000+i;a.miss.set=a.miss.line%1024;a.miss.slot=a.miss.set*8;a.miss.generation=1;
+     spike_timing::ReadAllocationEffects b;b.source_request.latency=0;
+     spike_timing::ReadAllocation a;a.miss.line=0x60000+i;a.miss.set=a.miss.line%1024;a.miss.slot=a.miss.set*8;a.miss.generation=1;
      a.miss.acquire_block=true;a.miss.fill_latency=40;a.miss.fill_bus=8;
      a.inner_address=a.miss.line*64+i*16;a.inner_bytes=16;a.source_request.latency=2;a.source_request.writes={9700+i};b.allocations.push_back(a);
      auto result=i?&offset:&zero;
@@ -200,8 +200,8 @@ void check(bool selected,std::uint64_t stride=64,bool cold=false,bool dirty=fals
    // An older device request owns this set and writes the same cache slot.
    // The CPU must not bind a speculative later writer while waiting for it.
    const auto begin=q.now();std::optional<Cycle>old_done;
-   spike_timing::ReadAllocationEffectsV7 old;old.source_request.latency=0;
-   spike_timing::ReadAllocationV7 prior;prior.resident=true;prior.inner_address=0x86000000;prior.inner_bytes=64;
+   spike_timing::ReadAllocationEffects old;old.source_request.latency=0;
+   spike_timing::ReadAllocation prior;prior.resident=true;prior.inner_address=0x86000000;prior.inner_bytes=64;
    prior.miss.line=prior.inner_address/64;prior.miss.set=prior.miss.line%1024;prior.source_request={{},{9900},{},Cycle{2}};
    old.allocations.push_back(prior);
    assert(target.submit_read_allocations(old,merlin_timing::StageOrigin{0x80004000,0xabcdef,{},"older_device"},begin,&old_done,
@@ -210,11 +210,11 @@ void check(bool selected,std::uint64_t stride=64,bool cold=false,bool dirty=fals
    struct CpuState{std::optional<Cycle>done;unsigned calls=0,completions=0;Cycle first=0,classified=0;};
    CpuState cpu;spike_timing::CpuReadAdmission request;request.line_addresses={prior.inner_address,prior.inner_address+64};
    assert(target.submit_cpu_read(request,merlin_timing::StageOrigin{0x80005000,0x1234,{},"cpu_fetch"},begin,&cpu,
-     [](void*opaque,Cycle at,spike_timing::ReadAllocationEffectsV7*out){
+     [](void*opaque,Cycle at,spike_timing::ReadAllocationEffects*out){
        auto&state=*static_cast<CpuState*>(opaque);if(!state.calls)state.first=at;
        if(++state.calls<3)return spike_timing::CpuReadLookupStatus::retry;
        state.classified=at;out->source_request={{},{9908},{},Cycle{1}};
-       for(unsigned i=0;i<2;++i){spike_timing::ReadAllocationV7 a;a.resident=true;a.inner_address=0x86000000+i*64;a.inner_bytes=64;
+       for(unsigned i=0;i<2;++i){spike_timing::ReadAllocation a;a.resident=true;a.inner_address=0x86000000+i*64;a.inner_bytes=64;
          a.miss.line=a.inner_address/64;a.miss.set=a.miss.line%1024;a.source_request={{},{9900+i},{},Cycle{2}};out->allocations.push_back(a);}
        return spike_timing::CpuReadLookupStatus::accepted;
      },[](void*opaque,Cycle at){auto&state=*static_cast<CpuState*>(opaque);state.done=at;++state.completions;}));

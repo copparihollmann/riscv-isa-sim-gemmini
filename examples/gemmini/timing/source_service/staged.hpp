@@ -1,5 +1,5 @@
-#ifndef GEMMINI_STAGED_TIMING_V2_HPP
-#define GEMMINI_STAGED_TIMING_V2_HPP
+#ifndef GEMMINI_STAGED_TIMING_HPP
+#define GEMMINI_STAGED_TIMING_HPP
 
 #include "provider.hpp"
 #include "local_address.hpp"

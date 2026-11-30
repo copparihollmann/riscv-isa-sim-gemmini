@@ -5,14 +5,14 @@ eligible MSHR allocation or reload. An upstream request cannot publish a new LLC
 cache generation before that owner exists. This applies to native CPU Get /
 AcquireBlock traffic as well as device requests.
 
-The optional native V10 intake uses a read-only private-cache probe to identify
+The optional native CPU read intake (`submit_cpu_read`) uses a read-only private-cache probe to identify
 one or two adjacent original LLC line requests. It changes no tag, replacement
 state, traffic count or dependency value. The selected private/LLC line sizes
 are64 bytes, with one private level followed by the selected shared cache.
 Larger or disjoint scalar request footprints remain unavailable.
 
 Each request obtains its original finite MSHR/set lease before native LLC
-classification. The captured V7 allocation children must match the previewed
+classification. The captured read-allocation children must match the previewed
 line order exactly. They inherit those leases rather than charging a second
 request. Their real publication/source closure releases each lease, and all
 children join one original CPU memory completion. The scalar instruction still

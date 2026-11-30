@@ -23,7 +23,7 @@ class PostedColdWrite {
  struct Fill {bool first_allowed=false;std::function<void(std::size_t,Cycle)>published;};
  private:
  struct Lease{std::uint64_t set;Token publication;Ready admitted;bool published=false,source_closed=true;};
- struct Miss{spike_timing::WriteMissV5 law;std::shared_ptr<Lease>lease;Ready ready,writeback;Lower lower_write;
+ struct Miss{spike_timing::WriteMiss law;std::shared_ptr<Lease>lease;Ready ready,writeback;Lower lower_write;
    bool release_ack=false,grant_ack=false,private_closed=true,grant_last=false;
    std::optional<Fill>fill;
    std::vector<std::vector<Token>>read_dependencies;std::vector<Token>read_accepted,read_reusable;std::shared_ptr<OwnedServices>services;};
@@ -240,7 +240,7 @@ class PostedColdWrite {
      waiting_.push_back(std::make_shared<Lease>(Lease{set,publication,std::move(admitted)}));wake(now);
    },Q::Kind::source_arrival);
  }
- void push(const spike_timing::WriteMissV5&law,Ready ready,Ready writeback,Lower lower_write,Cycle at,std::vector<std::vector<Token>>read_dependencies={},std::optional<Token>last_response={},std::optional<Fill>fill={},std::shared_ptr<OwnedServices>services={}){
+ void push(const spike_timing::WriteMiss&law,Ready ready,Ready writeback,Lower lower_write,Cycle at,std::vector<std::vector<Token>>read_dependencies={},std::optional<Token>last_response={},std::optional<Fill>fill={},std::shared_ptr<OwnedServices>services={}){
    const auto lease=leases_.find(law.set);
    if(lease==leases_.end()){q_.fail("cold write source has no admitted MSHR");return;}
    if(law.dirty_eviction&&(!law.evicted_line||law.release_writes.empty()||!writeback||!lower_write)){
@@ -253,10 +253,6 @@ class PostedColdWrite {
    m->lease->source_closed=false;
    if(!law.evicted_line)acquire(m,at);
    else{if(c_wait_.size()>=10){q_.fail("SourceC MSHR custody bound");return;}c_wait_.push_back(std::make_shared<C>(C{m}));kick_c(at);}
- }
- void push(const spike_timing::WriteMissV4&law,Ready ready,Cycle at){
-   if(law.dirty_eviction){q_.fail("cold write dirty victim requires V5 owner");return;}
-   spike_timing::WriteMissV5 extended;static_cast<spike_timing::WriteMissV4&>(extended)=law;push(extended,std::move(ready),{},{},at);
  }
  // SourceC's continuously valid higher-priority mask must remain visible
  // even while payload publication delays its SRAM acceptance. The actor

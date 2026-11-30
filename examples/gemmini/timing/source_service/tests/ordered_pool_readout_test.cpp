@@ -54,21 +54,21 @@ bool check(unsigned channels,unsigned pitch,bool enabled=true,bool pressure=fals
  if(packets){h.accumulator_readout_packet_geometry=true;h.accumulator_streamed_readout=true;h.accumulator_readout_arrival=8;h.writer_beat_bytes=16;h.writer_max_request_bytes=64;h.accumulator_readout_full_packets=true;}
  StagedConfig c{};c.source_identity_ingress=true;c.reservations={8,16,4};c.controller_entries={8,10,2};c.dma_commands={2,2};c.issue_resources={6,7,8};c.controller_resources={9,10,11};c.issue_latency=1;c.issue_occupancy=1;c.scratchpad_bank_rows=4096;c.scratchpad_bank_resources={12,13,14,15};c.accumulator_storage_resource=16;c.late_accumulator_write_pipeline=2;c.readout_stream=ReadoutStreamConfig{2,6,2,6,5,8,16,16};
  PostedSourceObserver target(s,q,h,c,0);
- spike_timing::WriteTransactionService svc;svc.opaque=&puts;svc.admit=[](void*opaque,const spike_timing::WriteTransactionV1*r,spike_timing::WriteTransactionEffectsV2*out){
+ spike_timing::WriteTransactionService svc;svc.opaque=&puts;svc.admit=[](void*opaque,const spike_timing::WriteTransaction*r,spike_timing::WriteTransactionEffects*out){
    assert(spike_timing::one_beat_write_useful(*r));static_cast<std::vector<Cycle>*>(opaque)->push_back(r->accepted);
-   out->base.source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+(r->address-0x81000000)/64)},{},Cycle{2}};out->base.sram_read_required=r->mask!=0xffff;return true;
+   out->source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+(r->address-0x81000000)/64)},{},Cycle{2}};out->sram_read_required=r->mask!=0xffff;return true;
  };target.write_transactions(svc);
  if(packets){spike_timing::MaskedWriteService service;service.opaque=&puts;
-   service.packet=[](void*opaque,const spike_timing::MaskedWritePacketV8*r,spike_timing::MaskedWriteEffectsV9*out){
+   service.packet=[](void*opaque,const spike_timing::MaskedWritePacket*r,spike_timing::MaskedWriteEffects*out){
      assert(spike_timing::masked_write_packet_useful(*r));static_cast<std::vector<Cycle>*>(opaque)->push_back(r->accepted);
-     out->original.resident.base.source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+(r->address-0x81000000)/64)},{},Cycle{2}};return true;
+     out->original.source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+(r->address-0x81000000)/64)},{},Cycle{2}};return true;
    };target.masked_writes(service);
  }
  std::set<std::uint64_t>dirty;struct Native{std::set<std::uint64_t>*dirty;std::vector<Cycle>*puts;};Native native{&dirty,&puts};
  if(dirty_put){spike_timing::MaskedWriteService svc;svc.opaque=&native;
-   svc.packet=[](void*opaque,const spike_timing::MaskedWritePacketV8*r,spike_timing::MaskedWriteEffectsV9*out){
+   svc.packet=[](void*opaque,const spike_timing::MaskedWritePacket*r,spike_timing::MaskedWriteEffects*out){
      auto&native=*static_cast<Native*>(opaque);native.puts->push_back(r->accepted);auto&dirty=*native.dirty;out->resident_dirty_no_probe=dirty.count(r->address/64);dirty.insert(r->address/64);
-     out->original.resident.base.source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+(r->address-0x81000000)/64)},{},Cycle{2}};return true;
+     out->original.source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+(r->address-0x81000000)/64)},{},Cycle{2}};return true;
    };target.masked_writes(svc);
  }
  if(pressure){Demand hold{16,1,Cycle{100}};assert(engine.submit_detached(Event{0,{},{},{&hold,1},Cycle{1}}).start==0);}

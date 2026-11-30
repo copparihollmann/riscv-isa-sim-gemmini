@@ -32,7 +32,7 @@ class ImmutableElfSuffix {
    segments_.push_back({addr,off,bytes});
   }
  }
- std::optional<merlin_timing::ImmutableInstructionV1> instruction(std::uint64_t pc){
+ std::optional<merlin_timing::ImmutableInstruction> instruction(std::uint64_t pc){
   std::optional<std::uint64_t>offset;
   for(const auto&s:segments_)if(pc>=s.address && pc-s.address<s.size){
    if(offset || s.size-(pc-s.address)<2)return {};offset=s.offset+pc-s.address;
@@ -42,7 +42,7 @@ class ImmutableElfSuffix {
   // Source cannot cross the selected immutable executable segment boundary.
   bool contained=false;for(const auto&s:segments_)if(pc>=s.address && pc-s.address<=s.size && length<=s.size-(pc-s.address))contained=true;
   const auto bits=u(b.data(),length);if(!contained || (length==4 && (bits&31)==31))return {};
-  return merlin_timing::ImmutableInstructionV1{pc,bits,length};
+  return merlin_timing::ImmutableInstruction{pc,bits,length};
  }
 };
 #endif

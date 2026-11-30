@@ -82,8 +82,8 @@ public:
   std::set<std::string> count_unresolved;
   CounterMemoryTaint counter_memory;
   std::unique_ptr<MemorySystem> memory;
-  merlin_timing::MemoryMilestoneQueryV2 memory_milestone_query;
-  merlin_timing::MemoryResponseEpochServiceV1 memory_response_epoch_service;
+  merlin_timing::MemoryMilestoneQuery memory_milestone_query;
+  merlin_timing::MemoryResponseEpochService memory_response_epoch_service;
   WriteTransactionService write_transaction_service;
   FullWritePacketService full_write_packet_service;
   ColdWriteService cold_write_service;
@@ -95,8 +95,8 @@ public:
   std::unique_ptr<TargetProvider> target;
   std::unique_ptr<merlin_timing::PostedTimeline> posted_timeline;
   ObserveProviderFeatures target_features = nullptr;
-  merlin_timing::ObserveInstructionContextV1 target_context = nullptr;
-  merlin_timing::ObserveImmutableInstructionSuffixV1 target_suffix = nullptr;
+  merlin_timing::ObserveInstructionContext target_context = nullptr;
+  merlin_timing::ObserveImmutableInstructionSuffix target_suffix = nullptr;
   std::unique_ptr<ImmutableElfSuffix> primary_instructions;
   ValueId next_token = 67;
   FetchParcelBuffer fetch_parcels;
@@ -251,13 +251,13 @@ public:
         if(!has_origins||!has_origins(target.get()))
           throw std::invalid_argument("posted event trace requires explicit original actor custody");
       }
-      const auto install_memory=reinterpret_cast<merlin_timing::InstallMemoryMilestoneQueryV2>(
+      const auto install_memory=reinterpret_cast<merlin_timing::InstallMemoryMilestoneQuery>(
           dlsym(RTLD_DEFAULT,"spike_timing_provider_memory_milestones"));
       if(install_memory) {
         memory_milestone_query.opaque=memory.get();
         memory_milestone_query.last_observation=[](void *opaque,
-            const merlin_timing::MemoryRequestIdentityV1 *request,
-            merlin_timing::MemoryMilestonesV2 *out) {
+            const merlin_timing::MemoryRequestIdentity *request,
+            merlin_timing::MemoryMilestones *out) {
           return opaque && request && out &&
               static_cast<MemorySystem *>(opaque)->last_observation(*request,*out);
         };
@@ -267,11 +267,11 @@ public:
           dlsym(RTLD_DEFAULT,"spike_timing_provider_write_transactions"));
       if(install_write){
         write_transaction_service.opaque=this;
-        write_transaction_service.admit=[](void*opaque,const WriteTransactionV1*request,WriteTransactionEffectsV2*out){
+        write_transaction_service.admit=[](void*opaque,const WriteTransaction*request,WriteTransactionEffects*out){
           if(!opaque||!request||!out)return false;
           auto self=static_cast<Impl*>(opaque);const auto useful=one_beat_write_useful(*request);
           if(!useful||self->memory_kind(request->address,request->transaction_bytes)!=1){
-            out->base.unavailable="typed write transaction outside stable RAM or invalid mask";return false;
+            out->unavailable="typed write transaction outside stable RAM or invalid mask";return false;
           }
           const bool admitted=self->memory->write_transaction(*request,*out);
           if(admitted)self->counter_memory.write(useful->address,useful->bytes,false);
@@ -283,11 +283,11 @@ public:
           dlsym(RTLD_DEFAULT,"spike_timing_provider_full_write_packets"));
       if(install_packet){
         full_write_packet_service.opaque=this;
-        full_write_packet_service.admit=[](void*opaque,const FullWritePacketV3*request,WriteTransactionEffectsV2*out){
+        full_write_packet_service.admit=[](void*opaque,const FullWritePacket*request,WriteTransactionEffects*out){
           if(!opaque||!request||!out)return false;
           auto self=static_cast<Impl*>(opaque);
           if(!full_write_packet_valid(*request)||self->memory_kind(request->address,request->transaction_bytes)!=1){
-            out->base.unavailable="typed full packet outside stable RAM or invalid original geometry";return false;
+            out->unavailable="typed full packet outside stable RAM or invalid original geometry";return false;
           }
           const bool admitted=self->memory->write_packet(*request,*out);
           if(admitted)self->counter_memory.write(request->address,request->transaction_bytes,false);
@@ -299,24 +299,24 @@ public:
           dlsym(RTLD_DEFAULT,"spike_timing_provider_cold_writes"));
       if(install_cold){
         cold_write_service.opaque=this;
-        cold_write_service.beat=[](void*opaque,const WriteTransactionV1*request,WriteTransactionEffectsV6*out){
+        cold_write_service.beat=[](void*opaque,const WriteTransaction*request,WriteTransactionEffects*out){
           if(!opaque||!request||!out)return false;
           auto self=static_cast<Impl*>(opaque);
           const auto useful=one_beat_write_useful(*request);
-          if(!useful||self->memory_kind(request->address,request->transaction_bytes)!=1){out->resident.base.unavailable="cold write outside stable RAM or invalid mask";return false;}
-          const auto admitted=self->memory->write_transaction(*request,*out);
+          if(!useful||self->memory_kind(request->address,request->transaction_bytes)!=1){out->unavailable="cold write outside stable RAM or invalid mask";return false;}
+          const auto admitted=self->memory->cold_write_transaction(*request,*out);
           if(admitted)self->counter_memory.write(useful->address,useful->bytes,false);
           return admitted;
         };
-        cold_write_service.packet=[](void*opaque,const FullWritePacketV3*request,WriteTransactionEffectsV6*out){
+        cold_write_service.packet=[](void*opaque,const FullWritePacket*request,WriteTransactionEffects*out){
           if(!opaque||!request||!out)return false;
           auto self=static_cast<Impl*>(opaque);
-          if(!full_write_packet_valid(*request)||self->memory_kind(request->address,request->transaction_bytes)!=1){out->resident.base.unavailable="cold full packet outside stable RAM or invalid geometry";return false;}
-          const auto admitted=self->memory->write_packet(*request,*out);
+          if(!full_write_packet_valid(*request)||self->memory_kind(request->address,request->transaction_bytes)!=1){out->unavailable="cold full packet outside stable RAM or invalid geometry";return false;}
+          const auto admitted=self->memory->cold_write_packet(*request,*out);
           if(admitted)self->counter_memory.write(request->address,request->transaction_bytes,false);
           return admitted;
         };
-        cold_write_service.client_released=[](void*opaque,const VictimProbeV6*v,Cycle at){
+        cold_write_service.client_released=[](void*opaque,const VictimProbe*v,Cycle at){
           return opaque&&v&&static_cast<Impl*>(opaque)->memory->victim_client_released(*v,at);
         };
         install_cold(target.get(),&cold_write_service);
@@ -326,11 +326,11 @@ public:
         throw std::invalid_argument("resident dirty Put retirement requires exact native Directory observation");
       if(install_masked){
         masked_write_service.opaque=this;
-        masked_write_service.packet=[](void*opaque,const MaskedWritePacketV8*request,MaskedWriteEffectsV9*out){
+        masked_write_service.packet=[](void*opaque,const MaskedWritePacket*request,MaskedWriteEffects*out){
           if(!opaque||!request||!out)return false;
           auto self=static_cast<Impl*>(opaque);const auto useful=masked_write_packet_useful(*request);
-          if(!useful||self->memory_kind(request->address,request->transaction_bytes)!=1){out->original.resident.base.unavailable="masked packet outside stable RAM or invalid original masks";return false;}
-          const auto admitted=self->memory->write_packet(*request,*out);
+          if(!useful||self->memory_kind(request->address,request->transaction_bytes)!=1){out->original.unavailable="masked packet outside stable RAM or invalid original masks";return false;}
+          const auto admitted=self->memory->masked_write_packet(*request,*out);
           if(admitted)self->counter_memory.write(useful->address,useful->bytes,false);
           return admitted;
         };
@@ -367,19 +367,19 @@ public:
         throw std::invalid_argument("source read allocation selection lacks ordinary posted provider intake");
       if(install_read_allocations){
         read_allocation_service.opaque=memory.get();
-        read_allocation_service.take=[](void*opaque,ReadAllocationEffectsV7*out){
+        read_allocation_service.take=[](void*opaque,ReadAllocationEffects*out){
           return opaque&&out&&static_cast<MemorySystem*>(opaque)->take_read_allocations(*out);
         };
-        read_allocation_service.client_released=[](void*opaque,const VictimProbeV6*v,Cycle at){
+        read_allocation_service.client_released=[](void*opaque,const VictimProbe*v,Cycle at){
           return opaque&&v&&static_cast<MemorySystem*>(opaque)->victim_client_released(*v,at);
         };
         install_read_allocations(target.get(),&read_allocation_service);
       }
-      const auto install_epochs=reinterpret_cast<merlin_timing::InstallMemoryResponseEpochServiceV1>(
+      const auto install_epochs=reinterpret_cast<merlin_timing::InstallMemoryResponseEpochService>(
           dlsym(RTLD_DEFAULT,"spike_timing_provider_memory_response_epochs"));
       if(install_epochs) {
         memory_response_epoch_service.opaque=memory.get();
-        memory_response_epoch_service.admit=[](void *opaque,const merlin_timing::MemoryResponseEpochV1 *epoch) {
+        memory_response_epoch_service.admit=[](void *opaque,const merlin_timing::MemoryResponseEpoch *epoch) {
           return opaque && epoch && static_cast<MemorySystem *>(opaque)->admit_response_epoch(*epoch);
         };
         install_epochs(target.get(),&memory_response_epoch_service);
@@ -395,9 +395,9 @@ public:
       }
       target_features = reinterpret_cast<ObserveProviderFeatures>(
           dlsym(RTLD_DEFAULT, "spike_timing_provider_feature_observation"));
-      target_context=reinterpret_cast<merlin_timing::ObserveInstructionContextV1>(
+      target_context=reinterpret_cast<merlin_timing::ObserveInstructionContext>(
           dlsym(RTLD_DEFAULT,"spike_timing_provider_instruction_context"));
-      target_suffix=reinterpret_cast<merlin_timing::ObserveImmutableInstructionSuffixV1>(
+      target_suffix=reinterpret_cast<merlin_timing::ObserveImmutableInstructionSuffix>(
           dlsym(RTLD_DEFAULT,"spike_timing_provider_immutable_suffix"));
       if(posted_timeline){target_context=nullptr;target_suffix=nullptr;}
       if(target_context && target_suffix)primary_instructions=std::make_unique<ImmutableElfSuffix>(elf);
@@ -562,9 +562,9 @@ public:
     }
     accesses.push_back({address, bytes, type == STORE, kind == 2});
   }
-  merlin_timing::InstructionContextV1 instruction_context(merlin_timing::InstructionPhase phase,
+  merlin_timing::InstructionContext instruction_context(merlin_timing::InstructionPhase phase,
                                                          std::uint64_t next_pc=0) {
-    merlin_timing::InstructionContextV1 c;c.phase=phase;c.sequence=instructions;
+    merlin_timing::InstructionContext c;c.phase=phase;c.sequence=instructions;
     c.pc=pc;c.bits=bits;c.length=(bits&3)==3?4:2;c.next_pc=next_pc;
     std::copy(elf_digest.begin(),elf_digest.end(),c.primary_elf_sha256.begin());return c;
   }
@@ -577,7 +577,7 @@ public:
     if(!observed || observed->bits!=bits || observed->length!=current.length ||
        current.pc>UINT64_MAX-current.length || current.next_pc!=current.pc+current.length ||
        !memory_kind(pc,current.length))return;
-    merlin_timing::ImmutableInstructionSuffixV1 suffix;suffix.current=current;
+    merlin_timing::ImmutableInstructionSuffix suffix;suffix.current=current;
     auto address=next_pc;
     for(std::size_t i=0;i<suffix.instructions.size();++i) {
       const auto instruction=primary_instructions->instruction(address);
@@ -675,7 +675,7 @@ public:
         const merlin_timing::StageOrigin origin{pc,bits,instructions,path};
         auto issue=[&](Cycle source_at){
           if(!submit_cpu_read(target.get(),&request,&origin,source_at,&pending,
-            [](void*opaque,Cycle,ReadAllocationEffectsV7*out){
+            [](void*opaque,Cycle,ReadAllocationEffects*out){
               auto&p=*static_cast<PendingCpuRead*>(opaque);
               if(*p.path=="cpu_data"&&p.self->memory->private_client_busy())return CpuReadLookupStatus::retry;
               const auto result=p.self->memory->access(*p.effects,*p.path);
@@ -700,7 +700,7 @@ public:
       }
     }
     auto result=memory->access(effects,path);
-    ReadAllocationEffectsV7 allocation;
+    ReadAllocationEffects allocation;
     if(memory->take_read_allocations(allocation)){
       if(!allocation.unavailable.empty()||!submit_read_allocations){
         unknown("ordinary CPU read allocation source intake unavailable:"+allocation.unavailable);result.latency.reset();return result;

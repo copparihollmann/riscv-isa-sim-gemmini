@@ -19,35 +19,26 @@ public:
                std::function<void(const std::string &, std::uint64_t)> feature,
                std::function<void(const std::string &)> unresolved);
   SharedEffects access(const std::vector<MemoryEffect> &, const std::string &path);
-  bool write_transaction(const WriteTransactionV1 &, WriteTransactionEffectsV1 &);
-  bool write_transaction(const WriteTransactionV1 &, WriteTransactionEffectsV2 &);
-  bool write_packet(const FullWritePacketV3 &, WriteTransactionEffectsV2 &);
-  bool write_transaction(const WriteTransactionV1 &, WriteTransactionEffectsV4 &);
-  bool write_packet(const FullWritePacketV3 &, WriteTransactionEffectsV4 &);
-  bool write_transaction(const WriteTransactionV1 &, WriteTransactionEffectsV5 &);
-  bool write_packet(const FullWritePacketV3 &, WriteTransactionEffectsV5 &);
-  bool write_transaction(const WriteTransactionV1 &,WriteTransactionEffectsV6 &);
-  bool write_packet(const FullWritePacketV3 &,WriteTransactionEffectsV6 &);
-  bool write_packet(const MaskedWritePacketV8 &,WriteTransactionEffectsV6 &);
-  bool write_packet(const MaskedWritePacketV8 &,MaskedWriteEffectsV9 &);
-  bool take_read_allocations(ReadAllocationEffectsV7&);
+  // Resident route: a resident source-ready line only, never a cold allocation.
+  bool write_transaction(const WriteTransaction &, WriteTransactionEffects &);
+  bool write_packet(const FullWritePacket &, WriteTransactionEffects &);
+  // Cold-output route: a selected miss with its release writes and victim probe.
+  bool cold_write_transaction(const WriteTransaction &, WriteTransactionEffects &);
+  bool cold_write_packet(const FullWritePacket &, WriteTransactionEffects &);
+  bool masked_write_packet(const MaskedWritePacket &, WriteTransactionEffects &);
+  bool masked_write_packet(const MaskedWritePacket &, MaskedWriteEffects &);
+  bool take_read_allocations(ReadAllocationEffects&);
   std::optional<std::vector<std::uint64_t>>cpu_read_admission_lines(const std::vector<MemoryEffect>&,const std::string&)const;
   bool source_read_allocations_selected()const{return read_allocations_selected_;}
   void cpu_data_completed(std::optional<merlin_timing::Cycle>,bool atomic);
   bool private_client_busy()const{return !victim_clients_.empty();}
-  bool victim_client_released(const VictimProbeV6&,merlin_timing::Cycle);
+  bool victim_client_released(const VictimProbe&,merlin_timing::Cycle);
   void instruction_fence();
   void bootstrap_primary_elf(const std::string &);
   const std::string &bootstrap_report() const { return bootstrap_report_; }
-  bool last_observation(const merlin_timing::MemoryRequestIdentityV1 &,
-                        merlin_timing::MemoryMilestonesV2 &) const;
-  bool last_observation(const merlin_timing::MemoryRequestIdentityV1 &request,
-                        merlin_timing::MemoryMilestonesV1 &out) const {
-    merlin_timing::MemoryMilestonesV2 extended;
-    if(!last_observation(request,extended))return false;
-    out=static_cast<const merlin_timing::MemoryMilestonesV1 &>(extended);return true;
-  }
-  bool admit_response_epoch(const merlin_timing::MemoryResponseEpochV1 &);
+  bool last_observation(const merlin_timing::MemoryRequestIdentity &,
+                        merlin_timing::MemoryMilestones &) const;
+  bool admit_response_epoch(const merlin_timing::MemoryResponseEpoch &);
   void source_full_fence(merlin_timing::Cycle,bool close_typed_write_epoch=true);
   void source_report();
   std::size_t pending_tokens() const { return tokens_.size(); }
@@ -108,14 +99,13 @@ private:
   std::string victim_private_cache_,victim_source_identity_;
   bool read_allocations_selected_=false;
   std::string read_allocation_cache_;
-  ReadAllocationEffectsV7 last_read_allocations_;
+  ReadAllocationEffects last_read_allocations_;
   std::optional<merlin_timing::Cycle>cpu_data_ready_=merlin_timing::Cycle{0};
   bool cpu_data_miss_=false,cpu_atomic_seen_=false;
   std::map<std::pair<std::uint64_t,std::uint64_t>,merlin_timing::Cycle>victim_clients_;
-  WriteMissV4 *typed_cold_miss_=nullptr;
+  WriteMiss *typed_cold_miss_=nullptr;
   std::vector<merlin_timing::ValueId>*typed_release_writes_=nullptr;
-  bool write_transaction_owned(const WriteTransactionV1 &,WriteTransactionEffectsV1 &,std::optional<WriteProbeV2>*);
-  bool write_source_owned(const WriteTransactionV1 &,const WriteUsefulBytes &,WriteTransactionEffectsV1 &,std::optional<WriteProbeV2>*,bool full_packet=false,std::optional<WriteMissV4>*miss=nullptr,std::vector<merlin_timing::ValueId>*release_writes=nullptr,std::optional<VictimProbeV6>*victim=nullptr);
+  bool write_source_owned(const WriteTransaction &,const WriteUsefulBytes &,WriteTransactionEffects &,bool full_packet,bool cold);
 
   std::optional<merlin_timing::ValueId> token(std::uint64_t region);
   struct Lookup {
@@ -133,14 +123,14 @@ private:
   std::map<std::string,std::vector<std::uint64_t>> cache_generations_;
   struct SharedObservation {std::uint64_t sequence;bool device,resident;};
   std::vector<SharedObservation> source_observations_;
-  std::vector<merlin_timing::MemoryResponseEpochV1> source_epochs_;
+  std::vector<merlin_timing::MemoryResponseEpoch> source_epochs_;
   std::uint64_t source_fence_sequence_=0;
   std::optional<merlin_timing::Cycle> source_fence_clock_;
   bool source_history_overflow_=false;
   struct Walk {
     SharedEffects effects;
-    std::vector<ReadAllocationV7>read_allocations;
-    std::vector<ReadParentWritebackV11>parent_writebacks;
+    std::vector<ReadAllocation>read_allocations;
+    std::vector<ReadParentWriteback>parent_writebacks;
     std::set<merlin_timing::ValueId> reads, writes;
     using TransactionLine = std::tuple<std::string, std::uint64_t, bool>;
     std::map<TransactionLine, bool> visited;

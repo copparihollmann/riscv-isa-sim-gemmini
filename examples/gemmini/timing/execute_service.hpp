@@ -1,5 +1,5 @@
-#ifndef GEMMINI_EXECUTE_INPUT_SERVICE_V1_HPP
-#define GEMMINI_EXECUTE_INPUT_SERVICE_V1_HPP
+#ifndef GEMMINI_EXECUTE_INPUT_SERVICE_HPP
+#define GEMMINI_EXECUTE_INPUT_SERVICE_HPP
 
 #include "staged.hpp"
 #include <timing/provider.hpp>

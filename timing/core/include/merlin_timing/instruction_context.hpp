@@ -11,18 +11,17 @@ namespace merlin_timing {
 // Optional side-channel ABI. It does not extend an existing provider vtable or
 // service aggregate, grant a hardware law, or change any timing reservation.
 enum class InstructionPhase : std::uint32_t { committed = 1, aborted = 2, before_report = 3 };
-struct InstructionContextV1 {
-  std::uint32_t size = sizeof(InstructionContextV1);
-  std::uint32_t version = 1;
+struct InstructionContext {
+  std::uint32_t size = sizeof(InstructionContext);
   InstructionPhase phase = InstructionPhase::committed;
   std::uint32_t length = 0;
   std::uint64_t sequence = 0, pc = 0, bits = 0, next_pc = 0;
   std::array<char, 65> primary_elf_sha256{};
 };
-using ObserveInstructionContextV1 = void (*)(void *, const InstructionContextV1 *);
+using ObserveInstructionContext = void (*)(void *, const InstructionContext *);
 
-inline bool valid_instruction_context(const InstructionContextV1 &value) {
-  if (value.size != sizeof(InstructionContextV1) || value.version != 1 ||
+inline bool valid_instruction_context(const InstructionContext &value) {
+  if (value.size != sizeof(InstructionContext) ||
       value.primary_elf_sha256[64] != '\0') return false;
   for (std::size_t i = 0; i < 64; ++i) {
     const char c = value.primary_elf_sha256[i];
@@ -35,7 +34,7 @@ inline bool valid_instruction_context(const InstructionContextV1 &value) {
 
 enum class NeighborReason { adjacent, nonadjacent, different_image, dirty_epoch, interrupted, invalid };
 struct InstructionNeighbor {
-  InstructionContextV1 command, following;
+  InstructionContext command, following;
   NeighborReason reason;
   bool adjacent() const { return reason == NeighborReason::adjacent; }
 };
@@ -45,13 +44,13 @@ struct InstructionNeighbor {
 // is held, replayed, shortened or priced by this class.
 class PostedInstructionEvidence {
 public:
-  bool arm(const InstructionContextV1 &command, bool resultless, bool clean_epoch) {
+  bool arm(const InstructionContext &command, bool resultless, bool clean_epoch) {
     if (pending_ || !resultless || command.phase != InstructionPhase::committed ||
         !valid_instruction_context(command)) return false;
     pending_ = Pending{command, clean_epoch};
     return true;
   }
-  std::optional<InstructionNeighbor> observe(const InstructionContextV1 &following) {
+  std::optional<InstructionNeighbor> observe(const InstructionContext &following) {
     if (!pending_) return {};
     const auto prior = *pending_;
     pending_.reset();
@@ -71,7 +70,7 @@ public:
   }
   bool pending() const { return bool(pending_); }
 private:
-  struct Pending { InstructionContextV1 command; bool clean_epoch; };
+  struct Pending { InstructionContext command; bool clean_epoch; };
   std::optional<Pending> pending_;
 };
 

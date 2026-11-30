@@ -14,7 +14,7 @@ int main(){
  d.push(0x81000000,true,ready2,accepted2,[&](auto t,auto stored){second=t;q.complete(stored);},30);
  q.post(30,{ready2},[accepted2](auto&q,auto){q.complete(accepted2);},Q::Kind::response_beat);
  while(q.step(true)){}assert(q.completed(ready2)==32&&second==33&&d.sram_reads()==1&&d.bypassed_reads()==1);
- spike_timing::WriteTransactionV1 packet;packet.address=0x81000000;packet.transaction_bytes=16;packet.beat_bytes=16;
+ spike_timing::WriteTransaction packet;packet.address=0x81000000;packet.transaction_bytes=16;packet.beat_bytes=16;
  for(unsigned offset=0;offset<16;++offset){packet.mask=1u<<offset;auto useful=spike_timing::one_beat_write_useful(packet);assert(useful&&useful->address==packet.address+offset&&useful->bytes==1);}
  packet.mask=0xffff;assert(spike_timing::one_beat_write_useful(packet)->bytes==16);
  packet.mask=0;assert(!spike_timing::one_beat_write_useful(packet));packet.mask=5;assert(!spike_timing::one_beat_write_useful(packet));

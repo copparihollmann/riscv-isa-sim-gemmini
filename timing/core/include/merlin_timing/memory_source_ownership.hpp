@@ -15,7 +15,7 @@ public:
   struct Spec { std::size_t ordinary, total, secondary; };
   struct Request { std::uint64_t identity, set; Cycle accepted; };
   enum class Status { allocated, queued, blocked, unavailable };
-  struct Admission { Status status; std::optional<MemorySourceLeaseV1> source; };
+  struct Admission { Status status; std::optional<MemorySourceLease> source; };
   explicit MemorySourceOwnership(Spec spec) : spec_(spec), slots_(spec.ordinary) {
     if (!spec.ordinary || spec.ordinary > spec.total || spec.total > 65536 ||
         !spec.secondary || spec.secondary > 65536)
@@ -43,7 +43,7 @@ public:
       if (s.generation == UINT64_MAX) return {Status::unavailable, {}};
       s.active = r; s.allocated = r.accepted;
       ++s.generation; last_request_ = r.identity; edge_ = r.accepted;
-      return {Status::allocated, MemorySourceLeaseV1{i, s.generation, r.accepted, {}}};
+      return {Status::allocated, MemorySourceLease{i, s.generation, r.accepted, {}}};
     }
     return {Status::blocked, {}};
   }
@@ -65,10 +65,10 @@ public:
     s.pending.pop_front(); --secondary_; ++s.generation;
     return s.active;
   }
-  std::optional<MemorySourceLeaseV1> lease(std::size_t source) const {
+  std::optional<MemorySourceLease> lease(std::size_t source) const {
     if (source >= slots_.size() || !slots_[source].active) return {};
     const auto &s = slots_[source];
-    return MemorySourceLeaseV1{source, s.generation, s.allocated, {}};
+    return MemorySourceLease{source, s.generation, s.allocated, {}};
   }
   std::size_t queued() const { return secondary_; }
 private:

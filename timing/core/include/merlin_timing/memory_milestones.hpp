@@ -15,18 +15,18 @@ namespace merlin_timing {
 // Optional side channel, independent of a provider's existing service ABI.
 // A request ID, a return-channel source ID, a cache slot and a fill/MSHR ID
 // belong to DIFFERENT namespaces. None may be inferred from another.
-struct MemoryRequestIdentityV1 {
+struct MemoryRequestIdentity {
   std::uint64_t request = 0, address = 0, bytes = 0;
   std::uint64_t return_source = 0, return_generation = 0;
   Cycle accepted = 0;
 };
-struct MemoryFillIdentityV1 {
+struct MemoryFillIdentity {
   std::uint64_t cache = 0, line = 0, slot = 0, generation = 0;
-  bool operator==(const MemoryFillIdentityV1 &b) const {
+  bool operator==(const MemoryFillIdentity &b) const {
     return cache == b.cache && line == b.line && slot == b.slot && generation == b.generation;
   }
 };
-struct MemorySourceLeaseV1 {
+struct MemorySourceLease {
   std::uint64_t source = 0, generation = 0;
   Cycle allocated = 0;
   std::optional<Cycle> released;
@@ -37,16 +37,16 @@ enum class MemoryMilestoneCoverage : std::uint32_t {
   payload_completion_bound = 1,
   source_closed = 2
 };
-struct MemoryLookupSnapshotV1 {
+struct MemoryLookupSnapshot {
   std::uint64_t set = 0, line_bytes = 0;
   bool read_hit_without_probe_or_eviction = false;
   std::optional<Cycle> prior_fill_ready;
 };
-struct MemoryMilestonesV1 {
-  std::uint32_t size = sizeof(MemoryMilestonesV1), version = 1;
-  MemoryRequestIdentityV1 request;
-  std::optional<MemoryFillIdentityV1> fill;
-  std::optional<MemorySourceLeaseV1> source;
+struct MemoryMilestones {
+  std::uint32_t size = sizeof(MemoryMilestones);
+  MemoryRequestIdentity request;
+  std::optional<MemoryFillIdentity> fill;
+  std::optional<MemorySourceLease> source;
   MemoryMilestoneCoverage coverage = MemoryMilestoneCoverage::unsupported;
   std::optional<Cycle> lookup_complete, first_refill_beat, last_refill_beat;
   std::optional<Cycle> line_visible, payload_complete_bound;
@@ -56,12 +56,15 @@ struct MemoryMilestonesV1 {
   std::vector<Cycle> beat_available;
   bool line_pending_at_lookup = false;
   std::string unavailable;
+  // The lookup metadata of the original observation, when the owner has it.
+  std::optional<MemoryLookupSnapshot> lookup;
+  std::uint64_t memory_observation = 0;
 };
 
-inline bool valid_memory_milestones(const MemoryMilestonesV1 &m,
+inline bool valid_memory_milestones(const MemoryMilestones &m,
                                    std::size_t source_capacity,
                                    std::size_t max_beats = 256) {
-  if (m.version != 1 || m.size != sizeof(MemoryMilestonesV1) ||
+  if (m.size != sizeof(MemoryMilestones) ||
       !m.request.request || !m.request.bytes || !m.request.return_generation ||
       m.request.address > UINT64_MAX - (m.request.bytes - 1)) return false;
   const auto after_accept = [&](const std::optional<Cycle> &t) {
@@ -97,42 +100,28 @@ inline bool valid_memory_milestones(const MemoryMilestonesV1 &m,
 // memory callback already performed classification. It must not warm caches,
 // run another transfer, allocate a fill, or supply timing not owned by that
 // original observation. The request binds exact bytes and accepted frontier.
-struct MemoryMilestoneQueryV1 {
-  std::uint32_t size = sizeof(MemoryMilestoneQueryV1), version = 1;
+struct MemoryMilestoneQuery {
+  std::uint32_t size = sizeof(MemoryMilestoneQuery);
   void *opaque = nullptr;
-  bool (*last_observation)(void *, const MemoryRequestIdentityV1 *, MemoryMilestonesV1 *) = nullptr;
+  bool (*last_observation)(void *, const MemoryRequestIdentity *, MemoryMilestones *) = nullptr;
 };
-using InstallMemoryMilestoneQueryV1 = void (*)(void *, const MemoryMilestoneQueryV1 *);
-
-// Added metadata uses a new optional symbol/result type. Never enlarge a
-// previously issued V1 result behind an old caller's output pointer.
-struct MemoryMilestonesV2 : MemoryMilestonesV1 {
-  std::uint32_t detail_size = sizeof(MemoryMilestonesV2), detail_version = 2;
-  std::optional<MemoryLookupSnapshotV1> lookup;
-  std::uint64_t memory_observation = 0;
-};
-struct MemoryMilestoneQueryV2 {
-  std::uint32_t size = sizeof(MemoryMilestoneQueryV2), version = 2;
-  void *opaque = nullptr;
-  bool (*last_observation)(void *, const MemoryRequestIdentityV1 *, MemoryMilestonesV2 *) = nullptr;
-};
-using InstallMemoryMilestoneQueryV2 = void (*)(void *, const MemoryMilestoneQueryV2 *);
+using InstallMemoryMilestoneQuery = void (*)(void *, const MemoryMilestoneQuery *);
 
 // Separate optional epoch ABI. Admission records the original observation
 // interval, not a new transfer. The owner must subsequently validate actual
 // posted arrivals until the selected final edge; interference cannot silently
 // retain a closed-context claim. It does not authorize any timing law itself.
-struct MemoryResponseEpochV1 {
-  std::uint32_t size = sizeof(MemoryResponseEpochV1), version = 1;
+struct MemoryResponseEpoch {
+  std::uint32_t size = sizeof(MemoryResponseEpoch);
   std::uint64_t first_observation = 0, last_observation = 0, requests = 0;
   Cycle begin = 0, final_response = 0;
 };
-struct MemoryResponseEpochServiceV1 {
-  std::uint32_t size = sizeof(MemoryResponseEpochServiceV1), version = 1;
+struct MemoryResponseEpochService {
+  std::uint32_t size = sizeof(MemoryResponseEpochService);
   void *opaque = nullptr;
-  bool (*admit)(void *, const MemoryResponseEpochV1 *) = nullptr;
+  bool (*admit)(void *, const MemoryResponseEpoch *) = nullptr;
 };
-using InstallMemoryResponseEpochServiceV1 = void (*)(void *, const MemoryResponseEpochServiceV1 *);
+using InstallMemoryResponseEpochService = void (*)(void *, const MemoryResponseEpochService *);
 
 } // namespace merlin_timing
 #endif

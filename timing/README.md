@@ -369,8 +369,8 @@ or timing accuracy. See `timing/tests/run_device_read_pipeline.py` for bounded
 synthetic cold/hit, coherent-max, unchanged-path and refusal checks.
 # Typed write transaction side channel
 
-`write_transaction.hpp` is an optional versioned service, installed separately
-from the unchanged v1 `Services` ABI. A transaction's byte coverage and mask
+`write_transaction.hpp` is an optional service, installed separately from the
+generic `Services` ABI. A transaction's byte coverage and mask
 are not its useful modified-byte interval. The first implementation accepts
 one contiguous16-byte client beat, classifies only useful memory intervals,
 and refuses unsupported cache ownership before altering cache/taint state.

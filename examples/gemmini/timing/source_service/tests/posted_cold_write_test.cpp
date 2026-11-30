@@ -8,9 +8,9 @@ void path(bool block,bool clean){
  PostedColdWrite actor(q,[&](auto address,PostedColdWrite::Port port,Cycle t,auto ready){ports.emplace_back(t,address,port==PostedColdWrite::Port::sinkd_noop);q.complete(ready);},
  [&](Cycle latency,Cycle bus,Cycle t,auto ready){++lowers;assert(latency==16&&bus==4);q.post(t+latency-bus,{},[ready](auto&q,auto){q.complete(ready);});});
  auto pub=*q.token();std::optional<Cycle>admitted,ready;
- spike_timing::WriteMissV4 m;m.line=16;m.set=16;m.acquire_block=block;m.fill_latency=16;m.fill_bus=4;
+ spike_timing::WriteMiss m;m.line=16;m.set=16;m.acquire_block=block;m.fill_latency=16;m.fill_bus=4;
  if(clean)m.evicted_line=32;
- actor.admit(m.set,pub,[&](Cycle t){admitted=t;actor.push(m,[&](Cycle t){ready=t;q.post(t+3,{},[pub](auto&q,auto){q.complete(pub);});},t);},0);
+ actor.admit(m.set,pub,[&](Cycle t){admitted=t;actor.push(m,[&](Cycle t){ready=t;q.post(t+3,{},[pub](auto&q,auto){q.complete(pub);});},{},{},t);},0);
  while(q.step(true)){}assert(!q.progress().failed&&admitted==0&&ready&&!actor.busy());
  assert(lowers==unsigned(block));assert(ports.size()==(block?8u:1u)+(clean?1u:0u));
  if(!block&&!clean)assert(*ready==4&&std::get<2>(ports[0]));
@@ -35,7 +35,7 @@ void dirty(bool block){
  },[&](Cycle latency,Cycle bus,Cycle t,auto done){
    assert(block&&latency==16&&bus==4);q.post(t+latency-bus,{},[done](auto&q,auto){q.complete(done);});
  },[&](Cycle t,auto done){outer.push_back(t);q.complete(done);});
- auto pub=*q.token();spike_timing::WriteMissV5 m;
+ auto pub=*q.token();spike_timing::WriteMiss m;
  m.line=16;m.set=16;m.evicted_line=1040;m.dirty_eviction=true;m.acquire_block=block;
  m.release_latency=40;m.release_bus=8;m.release_writes={9000};
  if(block){m.fill_latency=16;m.fill_bus=4;}
@@ -82,7 +82,7 @@ void wormhole(bool zero_offset){
  Q q({65536,65536,1000000});std::vector<Cycle>stored;std::optional<Cycle>ready;
  PostedColdWrite actor(q,[&](auto,auto,Cycle t,auto accepted){q.complete(accepted);stored.push_back(t);},
    [&](Cycle latency,Cycle bus,Cycle t,auto response){q.post(t+latency-bus,{},[response](auto&q,auto){q.complete(response);});});
- auto pub=*q.token();spike_timing::WriteMissV5 law;law.line=16;law.set=16;law.acquire_block=true;law.fill_latency=16;law.fill_bus=4;
+ auto pub=*q.token();spike_timing::WriteMiss law;law.line=16;law.set=16;law.acquire_block=true;law.fill_latency=16;law.fill_bus=4;
  unsigned beats=0;actor.admit(law.set,pub,[&](Cycle at){
    actor.push(law,[&](Cycle t){ready=t;q.complete(pub);if(zero_offset)assert(actor.busy());},{},{},at,{},{},
      PostedColdWrite::Fill{zero_offset,[&](std::size_t beat,Cycle t){assert(beat==beats++);assert(stored.back()==t);}});

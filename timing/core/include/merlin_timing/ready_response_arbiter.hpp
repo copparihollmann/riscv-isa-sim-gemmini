@@ -33,7 +33,7 @@ public:
         spec.return_credits > 65536 || !spec.pending || spec.pending > 65536 ||
         !spec.beat_interval) throw std::invalid_argument("invalid bounded response geometry");
   }
-  bool enqueue(const MemoryMilestonesV1 &m) {
+  bool enqueue(const MemoryMilestones &m) {
     if (failed_ || !valid_memory_milestones(m, spec_.sources) ||
         m.coverage != MemoryMilestoneCoverage::source_closed ||
         m.request.accepted < closed_ || m.request.accepted < last_arrival_ ||
@@ -129,7 +129,7 @@ private:
   std::size_t cursor_ = 0;
   std::uint64_t last_request_ = 0;
   bool failed_ = false;
-  std::vector<MemoryMilestonesV1> pending_;
+  std::vector<MemoryMilestones> pending_;
   std::vector<Action> actions_;
   std::vector<Lease> returns_, sources_;
   std::vector<Beat> beats_;

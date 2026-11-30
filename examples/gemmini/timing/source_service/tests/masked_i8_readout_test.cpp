@@ -26,11 +26,11 @@ void check(bool enabled,unsigned columns=1,bool missing=false,bool probe=false,b
  HardwareConfig h{16,16384,1024,1,4,32,true,true,std::uint8_t{0},false};h.source_identity_ingress=true;h.source_masked_i8_readout=enabled;
  StagedConfig c{};c.source_identity_ingress=true;c.reservations={8,16,4};c.controller_entries={8,10,2};c.dma_commands={2,2};c.issue_resources={6,7,8};c.controller_resources={9,10,11};c.issue_latency=1;c.issue_occupancy=1;c.scratchpad_bank_rows=4096;c.scratchpad_bank_resources={12,13,14,15};c.accumulator_storage_resource=16;c.late_accumulator_write_pipeline=2;c.readout_stream=ReadoutStreamConfig{2,6,2,6,5,8,16,16};
  PostedSourceObserver target(s,q,h,c,0);
- spike_timing::WriteTransactionService service;service.opaque=&puts;service.admit=[](void*opaque,const spike_timing::WriteTransactionV1*r,spike_timing::WriteTransactionEffectsV2*out){
+ spike_timing::WriteTransactionService service;service.opaque=&puts;service.admit=[](void*opaque,const spike_timing::WriteTransaction*r,spike_timing::WriteTransactionEffects*out){
    auto useful=spike_timing::one_beat_write_useful(*r);assert(useful);
    assert((useful->bytes==1&&useful->address%16==3)||(useful->bytes==16&&useful->address%16==0));
    static_cast<std::vector<Cycle>*>(opaque)->push_back(r->accepted);
-   out->base.source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+(r->address-0x81000000)/64)},{},Cycle{2}};out->base.sram_read_required=r->mask!=0xffff;return true;
+   out->source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+(r->address-0x81000000)/64)},{},Cycle{2}};out->sram_read_required=r->mask!=0xffff;return true;
  };
  target.write_transactions(service);std::vector<ValueId>reads;for(unsigned i=0;i<16;++i)reads.push_back(16384+i);
  std::vector<Cycle>probe_starts,read_starts;
@@ -39,10 +39,10 @@ void check(bool enabled,unsigned columns=1,bool missing=false,bool probe=false,b
    if(r.event.origin->actor=="target.store.masked_source_d_read")read_starts.push_back(*r.result.start);
  });
  if(probe){spike_timing::WriteTransactionService extended;extended.opaque=&puts;
-   extended.admit=[](void*opaque,const spike_timing::WriteTransactionV1*r,spike_timing::WriteTransactionEffectsV2*out){
+   extended.admit=[](void*opaque,const spike_timing::WriteTransaction*r,spike_timing::WriteTransactionEffects*out){
      static_cast<std::vector<Cycle>*>(opaque)->push_back(r->accepted);auto useful=spike_timing::one_beat_write_useful(*r);assert(useful&&(useful->bytes==1||useful->bytes==16));
-     out->base.source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+(r->address-0x81000000)/64)},{},Cycle{2}};
-     out->base.sram_read_required=r->mask!=0xffff;out->probe=spike_timing::WriteProbeV2{25,2,1,2,1,64,16,true};return true;
+     out->source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+(r->address-0x81000000)/64)},{},Cycle{2}};
+     out->sram_read_required=r->mask!=0xffff;out->probe=spike_timing::WriteProbe{25,2,1,2,1,64,16,true};return true;
    };target.write_transactions(extended);
  }
  TransferPhase phase{};phase.arrival=8;phase.row_bytes=columns;

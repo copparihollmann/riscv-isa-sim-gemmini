@@ -490,7 +490,7 @@ void MemorySystem::cache_access(std::uint64_t address, std::uint64_t bytes, bool
       const auto device_path=paths_.find("device");
       if(device_path!=paths_.end() && device_path->second.size()==1 && name==device_path->second.front() &&
           !walk.coherence_transaction)walk.shared_lookup=true;
-      std::optional<ReadAllocationV7>allocation;
+      std::optional<ReadAllocation>allocation;
       if(read_allocations_selected_&&!write&&name==read_allocation_cache_&&!typed_write_request_&&!walk.coherence_transaction){
         const auto preview=caches_.at(name)->preview_access(line*line_bytes);
         if(!preview.hit||!walk.coherence_probe){
@@ -509,7 +509,7 @@ void MemorySystem::cache_access(std::uint64_t address, std::uint64_t bytes, bool
               const auto generation=cache_generations_.at(name).at(preview.slot);
               if(!generation){unresolved_("read allocation original victim generation unavailable");walk.complete=false;return;}
               const auto ways=model_.document.get<std::uint64_t>("memory.caches."+name+".ways");
-              allocation->victim=VictimProbeV6{*preview.evicted_line,m.set,preview.slot%ways,generation,
+              allocation->victim=VictimProbe{*preview.evicted_line,m.set,preview.slot%ways,generation,
                 cache_tokens_.at(victim_private_cache_)+*p.slot,preview.dirty_eviction,p.dirty,*cpu_data_ready_,victim_source_identity_};
               const auto&v=*allocation->victim;
               if(!victim_clients_.emplace(std::make_pair(v.private_slot,v.generation),v.client_ready).second){
@@ -543,7 +543,7 @@ void MemorySystem::cache_access(std::uint64_t address, std::uint64_t bytes, bool
       if (result.hit && !write) walk.reads.insert(slot); else walk.writes.insert(slot);
       feature_("modeled.cache." + name + (result.hit ? ".hits" : ".misses"), 1);
       // The optional legacy fetch approximation owns/suppresses both cache
-      // lookup components. V7 instead captures the actual lower lookup and
+      // lookup components. A source read allocation instead captures the actual lower lookup and
       // supplies its SourceD response actor, so the two routes cannot compose:
       // subtracting a suppressed lower hit would invent a decomposition.
       const bool refill_candidate=fetch_refill_ && !read_allocations_selected_ &&
@@ -596,7 +596,7 @@ void MemorySystem::cache_access(std::uint64_t address, std::uint64_t bytes, bool
           if(!release.probe_cycles.empty()||!release.probe_responses.empty()||!release.read_allocations.empty()){
             unresolved_("private writeback prefix contains an unpartitioned coherent child");walk.complete=false;
           }
-          ReadParentWritebackV11 publication;publication.address=*result.evicted_line*line_bytes;
+          ReadParentWriteback publication;publication.address=*result.evicted_line*line_bytes;
           publication.bytes=line_bytes;publication.before_child=walk.read_allocations.size();
           publication.writes.assign(release.writes.begin(),release.writes.end());
           walk.parent_writebacks.push_back(std::move(publication));
@@ -730,53 +730,20 @@ void MemorySystem::coherent_access(std::uint64_t address, bool write, Walk &walk
   }
 }
 
-bool MemorySystem::write_transaction(const WriteTransactionV1&r,WriteTransactionEffectsV1&out){return write_transaction_owned(r,out,nullptr);}
-bool MemorySystem::write_transaction(const WriteTransactionV1&r,WriteTransactionEffectsV2&out){out={};return write_transaction_owned(r,out.base,&out.probe);}
-bool MemorySystem::write_transaction_owned(const WriteTransactionV1&r,WriteTransactionEffectsV1&out,std::optional<WriteProbeV2>*probe){
+bool MemorySystem::write_transaction(const WriteTransaction&r,WriteTransactionEffects&out){
   out={};const auto useful=one_beat_write_useful(r);
   if(!useful||r.beat_bytes!=16){out.unavailable="typed write requires one contiguous selected16-byte client beat";return false;}
   if(typed_full_packet_epoch_){out.unavailable="mixed typed SourceD routes require actual full fence";return false;}
-  return write_source_owned(r,*useful,out,probe);
+  return write_source_owned(r,*useful,out,false,false);
 }
-bool MemorySystem::write_packet(const FullWritePacketV3&r,WriteTransactionEffectsV2&out){
-  out={};if(!full_write_packet_valid(r)){out.base.unavailable="typed full packet requires aligned original16/32/64-byte PutFull";return false;}
-  if(typed_probe_epoch_&&!typed_full_packet_epoch_){out.base.unavailable="mixed typed SourceD routes require actual full fence";return false;}
-  WriteTransactionV1 request;request.address=r.address;request.transaction_bytes=r.transaction_bytes;
+bool MemorySystem::write_packet(const FullWritePacket&r,WriteTransactionEffects&out){
+  out={};if(!full_write_packet_valid(r)){out.unavailable="typed full packet requires aligned original16/32/64-byte PutFull";return false;}
+  if(typed_probe_epoch_&&!typed_full_packet_epoch_){out.unavailable="mixed typed SourceD routes require actual full fence";return false;}
+  WriteTransaction request;request.address=r.address;request.transaction_bytes=r.transaction_bytes;
   request.beat_bytes=16;request.mask=0xffff;request.accepted=r.accepted;
-  const bool admitted=write_source_owned(request,{r.address,r.transaction_bytes},out.base,&out.probe,true);
+  const bool admitted=write_source_owned(request,{r.address,r.transaction_bytes},out,true,false);
   if(admitted)typed_full_packet_epoch_=true;
   return admitted;
-}
-bool MemorySystem::write_transaction(const WriteTransactionV1&r,WriteTransactionEffectsV4&out){
-  out={};const auto useful=one_beat_write_useful(r);
-  if(!useful||r.beat_bytes!=16){out.resident.base.unavailable="typed write requires one contiguous selected16-byte client beat";return false;}
-  if(typed_full_packet_epoch_){out.resident.base.unavailable="mixed typed SourceD routes require actual full fence";return false;}
-  return write_source_owned(r,*useful,out.resident.base,&out.resident.probe,false,&out.miss);
-}
-bool MemorySystem::write_packet(const FullWritePacketV3&r,WriteTransactionEffectsV4&out){
-  out={};if(!full_write_packet_valid(r)){out.resident.base.unavailable="typed full packet requires aligned original16/32/64-byte PutFull";return false;}
-  if(typed_probe_epoch_&&!typed_full_packet_epoch_){out.resident.base.unavailable="mixed typed SourceD routes require actual full fence";return false;}
-  WriteTransactionV1 request;request.address=r.address;request.transaction_bytes=r.transaction_bytes;
-  request.beat_bytes=16;request.mask=0xffff;request.accepted=r.accepted;
-  const auto admitted=write_source_owned(request,{r.address,r.transaction_bytes},out.resident.base,&out.resident.probe,true,&out.miss);
-  if(admitted)typed_full_packet_epoch_=true;
-  return admitted;
-}
-bool MemorySystem::write_transaction(const WriteTransactionV1&r,WriteTransactionEffectsV5&out){
-  out={};const auto useful=one_beat_write_useful(r);
-  if(!useful||r.beat_bytes!=16){out.resident.base.unavailable="typed write requires one contiguous selected16-byte client beat";return false;}
-  if(typed_full_packet_epoch_){out.resident.base.unavailable="mixed typed SourceD routes require actual full fence";return false;}
-  std::optional<WriteMissV4>miss;std::vector<merlin_timing::ValueId>writes;
-  const auto admitted=write_source_owned(r,*useful,out.resident.base,&out.resident.probe,false,&miss,&writes);
-  if(miss){out.miss.emplace();static_cast<WriteMissV4&>(*out.miss)=*miss;out.miss->release_writes=std::move(writes);}return admitted;
-}
-bool MemorySystem::write_packet(const FullWritePacketV3&r,WriteTransactionEffectsV5&out){
-  out={};if(!full_write_packet_valid(r)){out.resident.base.unavailable="typed full packet requires aligned original16/32/64-byte PutFull";return false;}
-  if(typed_probe_epoch_&&!typed_full_packet_epoch_){out.resident.base.unavailable="mixed typed SourceD routes require actual full fence";return false;}
-  WriteTransactionV1 request;request.address=r.address;request.transaction_bytes=r.transaction_bytes;request.beat_bytes=16;request.mask=0xffff;request.accepted=r.accepted;
-  std::optional<WriteMissV4>miss;std::vector<merlin_timing::ValueId>writes;
-  const auto admitted=write_source_owned(request,{r.address,r.transaction_bytes},out.resident.base,&out.resident.probe,true,&miss,&writes);
-  if(miss){out.miss.emplace();static_cast<WriteMissV4&>(*out.miss)=*miss;out.miss->release_writes=std::move(writes);}if(admitted)typed_full_packet_epoch_=true;return admitted;
 }
 void MemorySystem::cpu_data_completed(std::optional<Cycle>ready,bool atomic){
   cpu_atomic_seen_|=atomic;
@@ -784,52 +751,47 @@ void MemorySystem::cpu_data_completed(std::optional<Cycle>ready,bool atomic){
   if(cpu_data_miss_){if(*ready>UINT64_MAX-8){cpu_data_ready_.reset();return;}*ready+=8;}
   if(cpu_data_ready_)cpu_data_ready_=std::max(*cpu_data_ready_,*ready);
 }
-bool MemorySystem::victim_client_released(const VictimProbeV6&v,Cycle at){
+bool MemorySystem::victim_client_released(const VictimProbe&v,Cycle at){
   const auto key=std::make_pair(v.private_slot,v.generation);const auto it=victim_clients_.find(key);
   if(it==victim_clients_.end()||at<it->second)return false;
   victim_clients_.erase(it);if(cpu_data_ready_)cpu_data_ready_=std::max(*cpu_data_ready_,at);return true;
 }
-bool MemorySystem::write_transaction(const WriteTransactionV1&r,WriteTransactionEffectsV6&out){
+bool MemorySystem::cold_write_transaction(const WriteTransaction&r,WriteTransactionEffects&out){
   out={};const auto useful=one_beat_write_useful(r);
-  if(!useful||r.beat_bytes!=16){out.resident.base.unavailable="typed write requires selected16-byte client beat";return false;}
-  if(typed_full_packet_epoch_){out.resident.base.unavailable="mixed typed SourceD routes require actual full fence";return false;}
-  std::optional<WriteMissV4>miss;std::vector<merlin_timing::ValueId>writes;
-  const auto ok=write_source_owned(r,*useful,out.resident.base,&out.resident.probe,false,&miss,&writes,&out.victim);
-  if(miss){out.miss.emplace();static_cast<WriteMissV4&>(*out.miss)=*miss;out.miss->release_writes=std::move(writes);}return ok;
+  if(!useful||r.beat_bytes!=16){out.unavailable="typed write requires selected16-byte client beat";return false;}
+  if(typed_full_packet_epoch_){out.unavailable="mixed typed SourceD routes require actual full fence";return false;}
+  return write_source_owned(r,*useful,out,false,true);
 }
-bool MemorySystem::write_packet(const FullWritePacketV3&r,WriteTransactionEffectsV6&out){
-  out={};if(!full_write_packet_valid(r)){out.resident.base.unavailable="typed full packet requires aligned original16/32/64-byte PutFull";return false;}
-  if(typed_probe_epoch_&&!typed_full_packet_epoch_){out.resident.base.unavailable="mixed typed SourceD routes require actual full fence";return false;}
-  WriteTransactionV1 request;request.address=r.address;request.transaction_bytes=r.transaction_bytes;request.beat_bytes=16;request.mask=0xffff;request.accepted=r.accepted;
-  std::optional<WriteMissV4>miss;std::vector<merlin_timing::ValueId>writes;
-  const auto ok=write_source_owned(request,{r.address,r.transaction_bytes},out.resident.base,&out.resident.probe,true,&miss,&writes,&out.victim);
-  if(miss){out.miss.emplace();static_cast<WriteMissV4&>(*out.miss)=*miss;out.miss->release_writes=std::move(writes);}if(ok)typed_full_packet_epoch_=true;return ok;
+bool MemorySystem::cold_write_packet(const FullWritePacket&r,WriteTransactionEffects&out){
+  out={};if(!full_write_packet_valid(r)){out.unavailable="typed full packet requires aligned original16/32/64-byte PutFull";return false;}
+  if(typed_probe_epoch_&&!typed_full_packet_epoch_){out.unavailable="mixed typed SourceD routes require actual full fence";return false;}
+  WriteTransaction request;request.address=r.address;request.transaction_bytes=r.transaction_bytes;request.beat_bytes=16;request.mask=0xffff;request.accepted=r.accepted;
+  const auto ok=write_source_owned(request,{r.address,r.transaction_bytes},out,true,true);
+  if(ok)typed_full_packet_epoch_=true;return ok;
 }
-bool MemorySystem::write_packet(const MaskedWritePacketV8&r,WriteTransactionEffectsV6&out){
+bool MemorySystem::masked_write_packet(const MaskedWritePacket&r,WriteTransactionEffects&out){
  out={};const auto useful=masked_write_packet_useful(r);
  if(!useful||model_.number("target.scheduling.source_masked_packet_readout")!=std::optional<double>{1}){
-   out.resident.base.unavailable="original masked packet requires selected shared SourceD route";return false;
+   out.unavailable="original masked packet requires selected shared SourceD route";return false;
  }
- WriteTransactionV1 request;request.address=r.address;request.transaction_bytes=r.transaction_bytes;
+ WriteTransaction request;request.address=r.address;request.transaction_bytes=r.transaction_bytes;
  request.beat_bytes=16;request.mask=useful->bytes==r.transaction_bytes?0xffff:0;request.accepted=r.accepted;
- std::optional<WriteMissV4>miss;std::vector<merlin_timing::ValueId>writes;
- const auto ok=write_source_owned(request,*useful,out.resident.base,&out.resident.probe,
-   useful->bytes==r.transaction_bytes,&miss,&writes,&out.victim);
- if(miss){out.miss.emplace();static_cast<WriteMissV4&>(*out.miss)=*miss;out.miss->release_writes=std::move(writes);}
- return ok;
+ return write_source_owned(request,*useful,out,useful->bytes==r.transaction_bytes,true);
 }
-bool MemorySystem::write_packet(const MaskedWritePacketV8&r,MaskedWriteEffectsV9&out){
+bool MemorySystem::masked_write_packet(const MaskedWritePacket&r,MaskedWriteEffects&out){
  out={};bool dirty=false;
  if(device_write_request_pipeline_&&masked_write_packet_useful(r)){
    const auto prior=caches_.at(device_write_request_pipeline_->cache)->probe(r.address);
    dirty=prior.hit&&prior.dirty;
  }
- const auto admitted=write_packet(r,out.original);
- if(admitted)out.resident_dirty_no_probe=dirty&&!out.original.miss&&!out.original.resident.probe&&!out.original.victim;
+ const auto admitted=masked_write_packet(r,out.original);
+ if(admitted)out.resident_dirty_no_probe=dirty&&!out.original.miss&&!out.original.probe&&!out.original.victim;
  return admitted;
 }
-bool MemorySystem::write_source_owned(const WriteTransactionV1&r,const WriteUsefulBytes&useful,WriteTransactionEffectsV1&out,std::optional<WriteProbeV2>*probe,bool full_packet,std::optional<WriteMissV4>*miss,std::vector<merlin_timing::ValueId>*release_writes,std::optional<VictimProbeV6>*victim){
+bool MemorySystem::write_source_owned(const WriteTransaction&r,const WriteUsefulBytes&useful,WriteTransactionEffects&out,bool full_packet,bool cold_route){
   out={};
+  // Only the cold-output route may allocate, release a dirty victim or probe a private victim.
+  const auto probe=&out.probe;const auto miss=cold_route?&out.miss:nullptr;const auto victim=cold_route?&out.victim:nullptr;
   const auto deny=[&](const char*why){out.unavailable=why;return false;};
   if(!device_write_request_pipeline_)return deny("typed write Directory/MSHR owner not selected");
   const auto &name=device_write_request_pipeline_->cache;
@@ -844,7 +806,7 @@ bool MemorySystem::write_source_owned(const WriteTransactionV1&r,const WriteUsef
   // this is not permission to consume an unrelated pending cache fill.
   if((!prior||*prior>r.accepted)&&!((full_packet||miss)&&typed_full_packet_slots_.count(slot)))return deny("typed write cache line publication is pending");
   if(cold){
-    if(preview.dirty_eviction&&(!release_writes||!typed_dirty_victim_selected_))return deny("cold write dirty victim outer-A/ReleaseAck timeline unsupported");
+    if(preview.dirty_eviction&&(!cold_route||!typed_dirty_victim_selected_))return deny("cold write dirty victim outer-A/ReleaseAck timeline unsupported");
     if(!dram_service_&&(!model_.cycles("memory.dram_latency_cycles")||!model_.cycles("memory.dram_per_byte_cycles",64)||!model_.resource("memory.shared")))
       return deny("cold write lower memory service is unspecified");
     // A tag eviction with a private client needs a shoot-down, not the
@@ -863,7 +825,7 @@ bool MemorySystem::write_source_owned(const WriteTransactionV1&r,const WriteUsef
           const auto generation=cache_generations_.at(name).at(preview.slot);
           if(!generation)return deny("victim probe original Directory generation unavailable");
           const auto ways=model_.document.get<std::uint64_t>("memory.caches."+name+".ways");
-          *victim=VictimProbeV6{*preview.evicted_line,*preview.evicted_line%model_.document.get<std::uint64_t>("memory.caches."+name+".sets"),preview.slot%ways,generation,
+          *victim=VictimProbe{*preview.evicted_line,*preview.evicted_line%model_.document.get<std::uint64_t>("memory.caches."+name+".sets"),preview.slot%ways,generation,
             cache_tokens_.at(level)+*p.slot,preview.dirty_eviction,p.dirty,*cpu_data_ready_,victim_source_identity_};
         }
       }
@@ -888,7 +850,7 @@ bool MemorySystem::write_source_owned(const WriteTransactionV1&r,const WriteUsef
          paths_.at(cpu)!=std::vector<std::string>{level,name})
         return deny("typed write private probe differs from selected one-level source path");
       const auto &s=service->second;
-      *probe=WriteProbeV2{s.resource,s.lookup,s.dirty_enter,s.data_pipeline,s.metadata,64,16,private_hit.dirty};
+      *probe=WriteProbe{s.resource,s.lookup,s.dirty_enter,s.data_pipeline,s.metadata,64,16,private_hit.dirty};
     }
   }
   // This classification touches ONLY actual useful bytes. In particular a
@@ -903,7 +865,7 @@ bool MemorySystem::write_source_owned(const WriteTransactionV1&r,const WriteUsef
   typed_private_original_dirty_=victim&&*victim&&(**victim).llc_dirty;
   typed_write_request_=true;
   typed_cold_miss_=cold?&**miss:nullptr;
-  typed_release_writes_=cold?release_writes:nullptr;
+  typed_release_writes_=cold?&(**miss).release_writes:nullptr;
   try{out.source_request=access({{useful.address,useful.bytes,true}},"device");}
   catch(...){typed_write_request_=false;typed_cold_miss_=nullptr;typed_release_writes_=nullptr;typed_private_dirty_=false;throw;}
   typed_write_request_=false;typed_cold_miss_=nullptr;typed_release_writes_=nullptr;typed_private_dirty_=false;
@@ -1107,22 +1069,22 @@ SharedEffects MemorySystem::access(const std::vector<MemoryEffect> &effects, con
   }
   return walk.effects;
 }
-bool MemorySystem::take_read_allocations(ReadAllocationEffectsV7&out){
+bool MemorySystem::take_read_allocations(ReadAllocationEffects&out){
   if(last_read_allocations_.allocations.empty())return false;
   out=std::move(last_read_allocations_);last_read_allocations_={};return true;
 }
-bool MemorySystem::last_observation(const merlin_timing::MemoryRequestIdentityV1 &request,
-                                  merlin_timing::MemoryMilestonesV2 &out) const {
+bool MemorySystem::last_observation(const merlin_timing::MemoryRequestIdentity &request,
+                                  merlin_timing::MemoryMilestones &out) const {
   if(!last_observation_.valid || !request.request || !request.return_generation ||
       request.address!=last_observation_.address || request.bytes!=last_observation_.bytes ||
       !last_observation_.lookup)return false;
   const auto &lookup=*last_observation_.lookup;
   out={};out.request=request;
-  out.fill=merlin_timing::MemoryFillIdentityV1{lookup.cache,lookup.line,lookup.slot,lookup.generation};
+  out.fill=merlin_timing::MemoryFillIdentity{lookup.cache,lookup.line,lookup.slot,lookup.generation};
   const auto visible=lookup.prior_fill_ready;
   out.line_pending_at_lookup=!visible || *visible>request.accepted;
   out.memory_observation=last_observation_.sequence;
-  out.lookup=merlin_timing::MemoryLookupSnapshotV1{lookup.set,lookup.line_bytes,
+  out.lookup=merlin_timing::MemoryLookupSnapshot{lookup.set,lookup.line_bytes,
       lookup.hit && last_observation_.no_probe,lookup.prior_fill_ready};
   for(const auto &epoch:source_epochs_)
     if(last_observation_.sequence>epoch.last_observation && request.accepted<epoch.final_response)
@@ -1133,8 +1095,8 @@ bool MemorySystem::last_observation(const merlin_timing::MemoryRequestIdentityV1
   out.unavailable="source MSHR/set-secondary allocation, shared A/D/E/directory RR actions and first/last refill milestones unavailable";
   return true;
 }
-bool MemorySystem::admit_response_epoch(const merlin_timing::MemoryResponseEpochV1 &epoch) {
-  if(epoch.version!=1 || epoch.size!=sizeof(epoch) || !epoch.first_observation ||
+bool MemorySystem::admit_response_epoch(const merlin_timing::MemoryResponseEpoch &epoch) {
+  if(epoch.size!=sizeof(epoch) || !epoch.first_observation ||
       epoch.last_observation<epoch.first_observation || !epoch.requests || epoch.requests>16 ||
       epoch.final_response<epoch.begin || !source_fence_clock_ || *source_fence_clock_>epoch.begin ||
       epoch.first_observation<=source_fence_sequence_ || epoch.last_observation!=observation_sequence_ ||

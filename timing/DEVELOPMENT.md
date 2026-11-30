@@ -69,7 +69,7 @@ by `examples/gemmini/timing/export_source_service.py`.
 
 `examples/gemmini/timing/export_execute_service.py` specializes a verified
 original-provider bundle for operand-sensitive input service. It accepts the
-two explicitly pinned bridge revisions, retains the remaining bundle members
+one explicitly pinned reviewed bridge, retains the remaining bundle members
 unchanged and records the actual input bridge hash. The export tests compile
 the specialized bundle, in addition to checking membership and tamper rejection.
 

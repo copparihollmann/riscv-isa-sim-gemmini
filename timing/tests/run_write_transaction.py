@@ -14,6 +14,13 @@ def main():
     p.add_argument('--coherence-roles', action='store_true', help='exercise source-declared Get/Hint versus coherent private clients')
     p.add_argument('--dirty', action='store_true', help='exercise separate old-DRAM writeback ownership')
     args = p.parse_args(); build = args.build_dir.absolute()
+    # Each route needs the selections it builds on: the masked packet admits
+    # cold misses; the private victim probe releases dirty victims through the
+    # declared coherence roles; source reads own victims like the cold route.
+    args.victim |= args.source_read
+    args.dirty |= args.victim
+    args.coherence_roles |= args.victim
+    args.cold |= args.masked_packets or args.dirty
     if build == ROOT or ROOT in build.parents:
         p.error('build directory must be outside checkout')
     build.mkdir(parents=True, exist_ok=True)
@@ -41,7 +48,7 @@ def main():
     if args.source_read:
         model['parameters']['memory.dram_per_byte_cycles']=0.0625 # synthetic <=8-beat byte-service floor
         # Exercise the formerly overlapping legacy I$ refill approximation:
-        # V7 must own the actual lower lookup instead of subtracting a price
+        # the read allocation must own the actual lower lookup instead of subtracting a price
         # that this legacy route suppressed on I$miss/LLChit.
         model['memory']['fetch_refill_timeline']=dict(
             schema='merlin.provisional_fetch_refill',

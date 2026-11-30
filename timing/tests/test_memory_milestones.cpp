@@ -14,17 +14,19 @@ int main(int argc,char **argv) {
   spike_timing::MemoryEffect effect{0x81000000,16,false};
   const auto first=memory.access({effect},"device");
   assert(first.latency && features.at("modeled.cache.l2.misses")==1);
-  merlin_timing::MemoryRequestIdentityV1 request{1,effect.address,effect.bytes,14,7,0};
-  merlin_timing::MemoryMilestonesV2 out;
+  merlin_timing::MemoryRequestIdentity request{1,effect.address,effect.bytes,14,7,0};
+  merlin_timing::MemoryMilestones out;
   const auto before=features;
   assert(memory.last_observation(request,out));
   assert(out.fill && out.fill->generation==1 && out.request.return_source==14);
   assert(!out.source && !out.first_refill_beat && !out.last_refill_beat && !out.line_visible);
   assert(out.coverage==merlin_timing::MemoryMilestoneCoverage::unsupported);
   assert(out.unavailable.find("MSHR")!=std::string::npos);
-  merlin_timing::MemoryMilestonesV1 legacy;
-  assert(memory.last_observation(request,legacy));
-  assert(legacy.fill==out.fill && legacy.coverage==out.coverage && legacy.unavailable==out.unavailable);
+  assert(out.lookup && out.lookup->line_bytes && out.memory_observation);
+  merlin_timing::MemoryMilestones again;
+  assert(memory.last_observation(request,again));
+  assert(again.fill==out.fill && again.coverage==out.coverage && again.unavailable==out.unavailable &&
+         again.memory_observation==out.memory_observation);
   const auto fill=*out.fill;
   for(int i=0;i<4;++i)assert(memory.last_observation(request,out));
   assert(features==before && engine.report().events==0); // no extra work/cache warming

@@ -2,7 +2,7 @@
 // unit can be loaded separately beside the unchanged functional extension.
 #include "provider.hpp"
 #include "staged.hpp"
-#include "instruction_suffix.hpp"
+#include <merlin_timing/instruction_suffix.hpp>
 #include "posted.hpp"
 #include "command_ingress.hpp"
 #include <timing/provider.hpp>
@@ -396,7 +396,7 @@ public:
     observer_.observe_fence(earliest);
     features();
   }
-  void instruction_context(const merlin_timing::InstructionContextV1 &context) {
+  void instruction_context(const merlin_timing::InstructionContext &context) {
     proof_for_current_=false;current_context_=context;
     if(!merlin_timing::valid_instruction_context(context)) {
       services_.unresolved("target:invalid_committed_instruction_context");return;
@@ -409,13 +409,13 @@ public:
       ++suffixes_validated_;services_.feature("target.source_validated_instruction_suffix",1);
     }
   }
-  void immutable_suffix(const merlin_timing::ImmutableInstructionSuffixV1 &suffix) {
+  void immutable_suffix(const merlin_timing::ImmutableInstructionSuffix &suffix) {
     const auto &c=suffix.current;
     if(!staged_ || !merlin_timing::valid_instruction_context(c) || c.phase!=merlin_timing::InstructionPhase::committed ||
        c.sequence!=current_context_.sequence || c.pc!=current_context_.pc || c.bits!=current_context_.bits ||
        c.primary_elf_sha256!=current_context_.primary_elf_sha256 || (c.bits&opcode_mask_)!=opcode_ ||
        ((c.bits>>25)&127)!=4 || (c.bits&(1ull<<14)))return;
-    const auto role=[this](const merlin_timing::ImmutableInstructionV1&i) {
+    const auto role=[this](const merlin_timing::ImmutableInstruction&i) {
       using R=merlin_timing::SuffixRole;
       if(i.bits==0x0ff0000full && i.length==4)return R::closing_barrier;
       if(i.length==2) {
@@ -458,7 +458,7 @@ private:
   G::Counters previous_{};
   std::uint64_t previous_bounded_pairings_=0,previous_fenced_single_feeds_=0;
   merlin_timing::InstructionSuffixEvidence suffix_evidence_;
-  merlin_timing::InstructionContextV1 current_context_;
+  merlin_timing::InstructionContext current_context_;
   bool proof_for_current_=false;
   std::uint64_t contexts_seen_=0,suffixes_validated_=0;
   std::map<std::string, std::uint64_t> previous_classes_;
@@ -567,14 +567,14 @@ class PostedProvider final : public spike_timing::TargetProvider {
    if(s.number("target.scheduling.source_rocc_command_router")&&!ingress_)
      throw std::invalid_argument("RoCC router selection requires actual registered raw ingress");
  }
- void memory_lookup_query(const merlin_timing::MemoryMilestoneQueryV2&query){posted_.memory_lookup_query(query);}
+ void memory_lookup_query(const merlin_timing::MemoryMilestoneQuery&query){posted_.memory_lookup_query(query);}
  void write_transactions(const spike_timing::WriteTransactionService&service){posted_.write_transactions(service);}
  void full_write_packets(const spike_timing::FullWritePacketService&service){posted_.full_write_packets(service);}
  void cold_writes(const spike_timing::ColdWriteService&service){posted_.cold_writes(service);}
  void masked_writes(const spike_timing::MaskedWriteService&s){posted_.masked_writes(s);}
  void source_actors(const spike_timing::SourceActorSink&s){posted_.source_actors(s);}
  void read_allocations(const spike_timing::ReadAllocationService&s){posted_.read_allocations(s);}
- bool submit_read_allocations(const spike_timing::ReadAllocationEffectsV7&b,const merlin_timing::StageOrigin&o,merlin_timing::Cycle at,void*cookie,spike_timing::ReadAllocationReady ready){return posted_.submit_read_allocations(b,o,at,cookie,ready);}
+ bool submit_read_allocations(const spike_timing::ReadAllocationEffects&b,const merlin_timing::StageOrigin&o,merlin_timing::Cycle at,void*cookie,spike_timing::ReadAllocationReady ready){return posted_.submit_read_allocations(b,o,at,cookie,ready);}
  bool submit_cpu_read(const spike_timing::CpuReadAdmission&r,const merlin_timing::StageOrigin&o,merlin_timing::Cycle at,void*cookie,spike_timing::ClassifyCpuRead classify,spike_timing::ReadAllocationReady ready){return posted_.submit_cpu_read(r,o,at,cookie,classify,ready);}
  merlin_timing::Result command(std::uint64_t pc,std::uint64_t bits,std::uint64_t rs1,std::uint64_t rs2,merlin_timing::Cycle earliest)override{
    if((bits&inputs_.opcode_mask)!=inputs_.opcode || (bits&(1ull<<14))){
@@ -637,13 +637,13 @@ spike_timing_provider_feature_observation(const spike_timing::TargetProvider *pr
 }
 
 extern "C" void spike_timing_provider_instruction_context(void *opaque,
-    const merlin_timing::InstructionContextV1 *context) {
+    const merlin_timing::InstructionContext *context) {
   if(!opaque || !context)return;
   auto selected=dynamic_cast<Provider *>(static_cast<spike_timing::TargetProvider *>(opaque));
   if(selected)selected->instruction_context(*context);
 }
 extern "C" void spike_timing_provider_immutable_suffix(void *opaque,
-    const merlin_timing::ImmutableInstructionSuffixV1 *suffix) {
+    const merlin_timing::ImmutableInstructionSuffix *suffix) {
   if(!opaque || !suffix)return;
   auto selected=dynamic_cast<Provider *>(static_cast<spike_timing::TargetProvider *>(opaque));
   if(selected)selected->immutable_suffix(*suffix);
@@ -669,7 +669,7 @@ extern "C" bool spike_timing_provider_stage_origins(const spike_timing::TargetPr
 // Optional read-only native observation ABI. Does not repeat a memory access,
 // manufacture source/MSHR identity, or confer timing qualification.
 extern "C" void spike_timing_provider_memory_milestones(void *opaque,
-    const merlin_timing::MemoryMilestoneQueryV2 *query){
+    const merlin_timing::MemoryMilestoneQuery *query){
  if(!opaque||!query)return;
  auto selected=dynamic_cast<PostedProvider*>(static_cast<spike_timing::TargetProvider*>(opaque));
  if(selected)selected->memory_lookup_query(*query);
@@ -701,7 +701,7 @@ extern "C" void spike_timing_provider_read_allocations(void*opaque,const spike_t
  auto selected=dynamic_cast<PostedProvider*>(static_cast<spike_timing::TargetProvider*>(opaque));
  if(selected)selected->read_allocations(*service);
 }
-extern "C" bool spike_timing_provider_submit_read_allocations(void*opaque,const spike_timing::ReadAllocationEffectsV7*batch,
+extern "C" bool spike_timing_provider_submit_read_allocations(void*opaque,const spike_timing::ReadAllocationEffects*batch,
  const merlin_timing::StageOrigin*origin,merlin_timing::Cycle at,void*cookie,spike_timing::ReadAllocationReady ready){
  if(!opaque||!batch||!origin||!ready)return false;
  auto selected=dynamic_cast<PostedProvider*>(static_cast<spike_timing::TargetProvider*>(opaque));

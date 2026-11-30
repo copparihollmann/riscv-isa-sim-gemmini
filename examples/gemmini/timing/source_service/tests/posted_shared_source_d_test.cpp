@@ -19,7 +19,7 @@ int main(){
    write_publication=t;q.post(40,{},[stored](auto&q,auto){q.complete(stored);},Q::Kind::local_publish);
  },0,{},[&](Cycle t){
    first_input=t;
-   spike_timing::ReadAllocationV7 request;request.inner_address=0x80000040;request.inner_bytes=16;request.miss.line=request.inner_address/64;
+   spike_timing::ReadAllocation request;request.inner_address=0x80000040;request.inner_bytes=16;request.miss.line=request.inner_address/64;
    reads.push(request,[&](auto,Cycle at,auto accepted,auto ready){
      q.complete(accepted);q.post(at+2,{},[ready](auto&q,auto){q.complete(ready);},Q::Kind::response_beat);
    },[&](Cycle t){read_response=t;q.complete(read_done);},t+1,[&](Cycle t){read_input=t;second(t+1);});

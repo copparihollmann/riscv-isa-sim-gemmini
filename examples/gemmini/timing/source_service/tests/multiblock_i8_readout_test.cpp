@@ -35,9 +35,9 @@ void run(unsigned columns,unsigned alignment=0,bool pressure=false,bool enabled=
  StagedConfig c{};c.source_identity_ingress=true;c.reservations={8,16,4};c.controller_entries={8,10,2};c.dma_commands={2,2};c.issue_resources={6,7,8};c.controller_resources={9,10,11};c.issue_latency=1;c.issue_occupancy=1;c.scratchpad_bank_rows=4096;c.scratchpad_bank_resources={12,13,14,15};c.accumulator_storage_resource=16;c.late_accumulator_write_pipeline=2;c.readout_stream=ReadoutStreamConfig{2,6,2,6,5,8,16,16};
  PostedSourceObserver target(s,q,h,c,0);
  spike_timing::MaskedWriteService service;service.opaque=&useful;
- service.packet=[](void*opaque,const spike_timing::MaskedWritePacketV8*r,spike_timing::MaskedWriteEffectsV9*out){
+ service.packet=[](void*opaque,const spike_timing::MaskedWritePacket*r,spike_timing::MaskedWriteEffects*out){
    auto interval=spike_timing::masked_write_packet_useful(*r);assert(interval);static_cast<std::vector<spike_timing::WriteUsefulBytes>*>(opaque)->push_back(*interval);
-   out->original.resident.base.source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+r->address/64%128)},{},Cycle{2}};return true;
+   out->original.source_request=spike_timing::SharedEffects{{},{merlin_timing::ValueId(6000+r->address/64%128)},{},Cycle{2}};return true;
  };target.masked_writes(service);
  if(pressure){Demand hold{16,1,Cycle{100}};assert(engine.submit_detached(Event{0,{},{},{&hold,1},Cycle{1}}).start==0);}
  engine.trace_sink([&](const merlin_timing::Trace&r){if(r.event.origin&&r.event.origin->actor=="target.store.acc_read"&&std::string(r.action)=="submit_detached"){assert(r.event.reads.size==1);actual_reads.push_back(r.event.reads[0]);if(pressure)assert(r.result.start>=100);}});

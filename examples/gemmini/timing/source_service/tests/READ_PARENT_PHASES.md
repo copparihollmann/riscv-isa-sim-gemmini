@@ -6,7 +6,7 @@ read allocation reuses that slot under the selected stepped LFSR policy. These
 are different publications. The old residual parent held both writes until all
 children returned, causing a child to wait on its own enclosing completion.
 
-Snapshot revision5 captures the actual private writeback address,64-byte span,
+The read-allocation batch's `parent_writebacks` capture the actual private writeback address,64-byte span,
 position before the lower child, and original write values. Its service,
 bandwidth and traffic remain included once in the existing parent residual
 bound. Its writes are removed from the late private-fill/CPU destination set.
@@ -20,7 +20,7 @@ The admitted extension is one observed private writeback before one original
 CPU allocation, with disjoint early and late parent values. Multiple writeback
 phases, a different phase position, or early/late parent overlap remain
 UNKNOWN. The old untagged child/late-parent alias guard remains. Native and
-provider must use revision5 together; revision4 is rejected.
+provider are built from the same `read_allocation.hpp`.
 
 This is an ownership and phase correction. The existing aggregate CPU private
 writeback service remains provisional: this change does not claim a new

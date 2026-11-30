@@ -241,7 +241,7 @@ Directory/MSHR-plan/SourceD pipeline includes the existing scalar lookup cycle
 (`memory.l2.hit_cycles=1`); the transport adds only the other three stages.
 This is pipelined latency, not a four-cycle initiation interval, and is not a
 fitted per-command charge. The source-stage extension is admitted only after the ordinary memory callback
-and its read-only `MemoryMilestoneQueryV2` prove the SAME exact request's
+and its read-only `MemoryMilestoneQuery` prove the SAME exact request's
 resident, ready cache line with no probe or eviction, and scalar lookup service
 of one cycle. The selected finite XactTracker chooses the first free source;
 that source and its reuse generation remain distinct from cache/fill/MSHR IDs.
@@ -332,8 +332,8 @@ this is coverage expansion, not an accuracy qualification or a price change.
 original transaction address/size/mask and actually useful byte interval stay
 distinct. A one-column store modifies one byte, even though its client packet
 contains16 bytes. Sparse/empty masks, multibeat packets, unavailable ownership
-and unsupported cache regimes explicitly refuse; the v1 service ABI and full
-aligned writer retain their defaults.
+and unsupported cache regimes explicitly refuse; the generic `Services` ABI and
+full aligned writer retain their defaults.
 
 The initial native admission covers an already resident cache line without a
 private-cache probe or eviction. The selected Directory1/MSHR-plan1 replaces
@@ -463,6 +463,6 @@ publications plus the bank exclusion edge. Offset requests wait last grant.
 Cache-line visibility and MSHR retirement still wait all original fill beats;
 the CPU/DMA subline response can precede that visibility. Ordered child request
 admission replaces the prior whole-child completion chain. `source_deferred_read_lookup=1` defers device classification until its original
-MSHR/set lease is admitted. The native V10 intake does the same for supported CPU
+MSHR/set lease is admitted. The native CPU read intake does the same for supported CPU
 requests. Routes without these interfaces retain their explicit legacy bounds.
 Lower DRAM scheduling and broader cache arbitration remain unqualified.

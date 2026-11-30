@@ -111,7 +111,7 @@ class PostedSourceObserver {
    },at);
  }
  Cycle inclusive_pipeline_extension_=0;bool memory_owned_reader_pipeline_=false;
- std::optional<merlin_timing::MemoryMilestoneQueryV2>lookup_query_;
+ std::optional<merlin_timing::MemoryMilestoneQuery>lookup_query_;
  struct ReaderLease{std::size_t source=0;std::uint64_t generation=0,request=0;bool allocated=false;};
  std::array<bool,16>reader_slots_{};std::array<std::optional<Cycle>,16>reader_released_at_{};std::array<std::uint64_t,16>reader_generations_{};std::uint64_t reader_request_id_=0;
  void allocate_reader(const std::shared_ptr<ReaderLease>&lease){
@@ -127,10 +127,10 @@ class PostedSourceObserver {
  }
  bool resident_lookup(const ReaderPacket&packet,const ReaderLease&lease,Cycle accepted){
    if(!lookup_query_||!lease.allocated){fail("registered reader requires exact native lookup observation");return false;}
-   merlin_timing::MemoryRequestIdentityV1 request{lease.request,packet.address,packet.bytes,lease.source,lease.generation,accepted};
-   merlin_timing::MemoryMilestonesV2 observed;
+   merlin_timing::MemoryRequestIdentity request{lease.request,packet.address,packet.bytes,lease.source,lease.generation,accepted};
+   merlin_timing::MemoryMilestones observed;
    if(!lookup_query_->last_observation(lookup_query_->opaque,&request,&observed) ||
-      observed.detail_version!=2||observed.detail_size!=sizeof(observed)||!observed.lookup ||
+      observed.size!=sizeof(observed)||!observed.lookup ||
       observed.request.request!=request.request||observed.request.address!=request.address||observed.request.bytes!=request.bytes||
       observed.request.return_source!=request.return_source||observed.request.return_generation!=request.return_generation||observed.request.accepted!=accepted ||
       !observed.lookup->read_hit_without_probe_or_eviction||observed.line_pending_at_lookup){
@@ -868,7 +868,7 @@ class PostedSourceObserver {
        auto classify=[this,c,state,packet,lease,deliver=std::move(deliver)](Cycle accepted,std::optional<Token>preallocated)mutable{
        const auto effects=s_.memory({{packet.address,packet.bytes,false}});
        if(preallocated)s_.feature("target.posted.read_lookup_after_mshr_admission",1);
-       if(read_allocation_service_){spike_timing::ReadAllocationEffectsV7 allocation;
+       if(read_allocation_service_){spike_timing::ReadAllocationEffects allocation;
          if(read_allocation_service_->take(read_allocation_service_->opaque,&allocation)){
            PostedReadAllocationResponse::Sink sink;
            if(read_input_retirement_){
@@ -902,7 +902,7 @@ class PostedSourceObserver {
          }
        }
        // The existing native private-probe path may return one indivisible
-       // aggregate effect rather than V7. Keep that original request and its
+       // aggregate effect rather than a read allocation. Keep that original request and its
        // observed response stream. Its preallocated MSHR is conservatively
        // held through the last actually accepted client D beat below.
        if(preallocated)s_.feature("target.posted.deferred_read_aggregate_probe_bound",1);
@@ -1069,7 +1069,7 @@ class PostedSourceObserver {
    once(stored);s_.feature("target.posted.victim_sinkc_publications",1);
  }
  void typed_request(Stage request,std::vector<ValueId>writes,Token ready,Token published,
-                    std::optional<spike_timing::WriteMissV5>miss,std::uint64_t address,std::optional<spike_timing::VictimProbeV6>victim={},bool read_owner=false,bool resident_read=false,std::optional<SourceRequestOwner>prebound={},std::shared_ptr<FillWindow>fill={}){
+                    std::optional<spike_timing::WriteMiss>miss,std::uint64_t address,std::optional<spike_timing::VictimProbe>victim={},bool read_owner=false,bool resident_read=false,std::optional<SourceRequestOwner>prebound={},std::shared_ptr<FillWindow>fill={}){
    const auto earliest=request.earliest;
    if(miss&&(!cold_write_||miss->set!=(address/64)%cold_cache_sets_)){fail("cold write native/source set identity mismatch");return;}
    std::shared_ptr<WritebackOwner>writeback;
@@ -1111,7 +1111,7 @@ class PostedSourceObserver {
        r.victim={victim->line,victim->set,victim->way,victim->generation};r.target_line=miss->line;
        r.target_private_hit=false;r.llc_dirty=victim->llc_dirty;r.private_dirty=victim->private_dirty;
        r.law={victim->source_identity,std::size_t(*sets),std::size_t(*ways),64,16,8,2,1,2,1};
-       // Native V6 admission checks source topology, atomic/LRSC absence and
+       // Native cold-write admission checks source topology, atomic/LRSC absence and
        // previous accepted CPU-data completion/post-grant guard. During this
        // actor the observer drives client_released before any later private
        // memory lookup. These booleans convey that explicit API contract.
@@ -1201,7 +1201,7 @@ class PostedSourceObserver {
    if(result.start!=std::optional<Cycle>{at})fail("selected SinkC bank write intersects unowned SRAM reservation");
    else s_.feature("target.posted.masked_sinkc_beats",1);
  }
- void masked_probe(const std::shared_ptr<Command>&c,const spike_timing::WriteProbeV2&probe,std::uint64_t address,Token ready,Cycle at){
+ void masked_probe(const std::shared_ptr<Command>&c,const spike_timing::WriteProbe&probe,std::uint64_t address,Token ready,Cycle at){
    const auto beats=probe.dirty?probe.line_bytes/probe.beat_bytes:1;
    const auto first=probe.lookup+(probe.dirty?probe.dirty_enter+probe.data_pipeline:0);
    const auto selected=address%probe.line_bytes==0?first:first+beats-1;
@@ -1242,20 +1242,17 @@ class PostedSourceObserver {
        auto ack_done=token(),published=token();
        auto accepted=one_beat_writer_->push_transaction([this,c,packet,published](Cycle at,Token d_ready,Token d_accepted){
          typed_write_admit(packet.address,published,[this,c,packet,published,d_ready,d_accepted](Cycle at){
-         spike_timing::WriteTransactionV1 request;request.address=packet.address;request.transaction_bytes=packet.bytes;
+         spike_timing::WriteTransaction request;request.address=packet.address;request.transaction_bytes=packet.bytes;
          request.beat_bytes=16;request.mask=packet.beat_masks.at(0);request.accepted=at;
-         spike_timing::WriteTransactionEffectsV1 result;
-         std::optional<spike_timing::WriteMissV5>miss;
-         std::optional<spike_timing::VictimProbeV6>victim;
-         std::optional<spike_timing::WriteProbeV2>probe;bool admitted=false;
-         if(cold_write_&&cold_write_service_){spike_timing::WriteTransactionEffectsV6 extended;
-           admitted=cold_write_service_->beat(cold_write_service_->opaque,&request,&extended);
-           result=std::move(extended.resident.base);probe=extended.resident.probe;miss=extended.miss;victim=extended.victim;
-         }else if(write_service_){spike_timing::WriteTransactionEffectsV2 extended;
-           admitted=write_service_->admit(write_service_->opaque,&request,&extended);result=std::move(extended.base);probe=extended.probe;
+         spike_timing::WriteTransactionEffects result;bool admitted=false;
+         if(cold_write_&&cold_write_service_){
+           admitted=cold_write_service_->beat(cold_write_service_->opaque,&request,&result);
+         }else if(write_service_){
+           admitted=write_service_->admit(write_service_->opaque,&request,&result);
            // A private probe is served only on the selected cache-bank path.
-           if(admitted&&probe&&cache_banks_.empty()){admitted=false;result.unavailable="typed write private-cache probe service not source closed";}
+           if(admitted&&result.probe&&cache_banks_.empty()){admitted=false;result.unavailable="typed write private-cache probe service not source closed";}
          }
+         const auto probe=result.probe;const auto miss=result.miss;const auto victim=result.victim;
          if(!admitted||!result.source_request.latency){
            fail("typed masked write refused: "+result.unavailable);return;
          }
@@ -1341,28 +1338,28 @@ class PostedSourceObserver {
  }
  void full_packet_request_owned(const std::shared_ptr<Command>&c,WriterPacket packet,Token published,Token retired,Cycle at,Token d_ready,Token d_accepted,
                                 std::vector<Token>data,std::vector<Token>popped){
-   spike_timing::FullWritePacketV3 request;request.address=packet.address;request.transaction_bytes=packet.bytes;request.beat_bytes=16;request.accepted=at;
-   spike_timing::WriteTransactionEffectsV2 result;
-   std::optional<spike_timing::WriteMissV5>miss;std::optional<spike_timing::VictimProbeV6>victim;bool admitted=false,early_retirement=false;
+   spike_timing::FullWritePacket request;request.address=packet.address;request.transaction_bytes=packet.bytes;request.beat_bytes=16;request.accepted=at;
+   spike_timing::WriteTransactionEffects result;bool admitted=false,early_retirement=false;
    if(resident_dirty_put_retirement_){
      if(!masked_packets_||!masked_packet_service_){fail("resident dirty Put has no exact native Directory owner");return;}
-     spike_timing::MaskedWritePacketV8 original;original.address=packet.address;original.transaction_bytes=packet.bytes;original.masks=packet.beat_masks;original.accepted=at;
-     spike_timing::MaskedWriteEffectsV9 extended;admitted=masked_packet_service_->packet(masked_packet_service_->opaque,&original,&extended);
-     early_retirement=extended.resident_dirty_no_probe;result=std::move(extended.original.resident);miss=extended.original.miss;victim=extended.original.victim;
-     if(early_retirement&&(miss||victim||result.probe)){fail("native resident dirty premise contradicts original transaction");return;}
+     spike_timing::MaskedWritePacket original;original.address=packet.address;original.transaction_bytes=packet.bytes;original.masks=packet.beat_masks;original.accepted=at;
+     spike_timing::MaskedWriteEffects extended;admitted=masked_packet_service_->packet(masked_packet_service_->opaque,&original,&extended);
+     early_retirement=extended.resident_dirty_no_probe;result=std::move(extended.original);
+     if(early_retirement&&(result.miss||result.victim||result.probe)){fail("native resident dirty premise contradicts original transaction");return;}
    }else if(masked_packets_&&masked_packet_service_){
-     spike_timing::MaskedWritePacketV8 original;original.address=packet.address;original.transaction_bytes=packet.bytes;
-     original.masks=packet.beat_masks;original.accepted=at;spike_timing::MaskedWriteEffectsV9 extended;
+     spike_timing::MaskedWritePacket original;original.address=packet.address;original.transaction_bytes=packet.bytes;
+     original.masks=packet.beat_masks;original.accepted=at;spike_timing::MaskedWriteEffects extended;
      admitted=masked_packet_service_->packet(masked_packet_service_->opaque,&original,&extended);
-     result=std::move(extended.original.resident);miss=extended.original.miss;victim=extended.original.victim;
-   }else if(cold_write_&&cold_write_service_){spike_timing::WriteTransactionEffectsV6 extended;
-     admitted=cold_write_service_->packet(cold_write_service_->opaque,&request,&extended);result=std::move(extended.resident);miss=extended.miss;victim=extended.victim;
+     result=std::move(extended.original);
+   }else if(cold_write_&&cold_write_service_){
+     admitted=cold_write_service_->packet(cold_write_service_->opaque,&request,&result);
    }else admitted=full_packet_service_->admit(full_packet_service_->opaque,&request,&result);
-   if(!admitted||!result.base.source_request.latency){fail("typed raw packet refused: "+result.base.unavailable);return;}
+   const auto miss=result.miss;const auto victim=result.victim;
+   if(!admitted||!result.source_request.latency){fail("typed raw packet refused: "+result.unavailable);return;}
    if(resident_dirty_put_retirement_&&!early_retirement)q_.post(at,{published},[this,retired](auto&,auto){once(retired);},Q::Kind::command_retire);
    auto ready=token();Stage memory;memory.origin=tag(c,"full_write_source_request");memory.earliest=at;
-   memory.reads=result.base.source_request.reads;memory.latency=result.base.source_request.latency;memory.demands=result.base.source_request.demands;
-   memory.hold_reads_until_ready=true;memory.kind=Q::Kind::memory_accept;auto writes=result.base.source_request.writes;
+   memory.reads=result.source_request.reads;memory.latency=result.source_request.latency;memory.demands=result.source_request.demands;
+   memory.hold_reads_until_ready=true;memory.kind=Q::Kind::memory_accept;auto writes=result.source_request.writes;
    std::optional<SourceRequestOwner>ordered;
    if(ordered_dirty_puts_&&early_retirement&&packet.full){
      ordered=SourceRequestOwner{token(),{}};
@@ -1641,11 +1638,11 @@ class PostedSourceObserver {
    if(full_packet_writer_)full_packet_writer_->source_actors(sink);
  }
  void read_allocations(const spike_timing::ReadAllocationService&service){
-   if(service.size!=sizeof(service)||service.snapshot_revision!=5||!service.opaque||!service.take||!service.client_released)
+   if(service.size!=sizeof(service)||!service.opaque||!service.take||!service.client_released)
      throw std::invalid_argument("read allocation source service ABI mismatch");
    read_allocation_service_=service;
  }
- Token submit_read_allocation(spike_timing::ReadAllocationV7 allocation,const merlin_timing::StageOrigin&origin,Cycle at,std::vector<Token>gates,PostedReadAllocationResponse::Sink sink={},std::optional<Token>*request_admitted=nullptr,std::optional<Token>preallocated={}){
+ Token submit_read_allocation(spike_timing::ReadAllocation allocation,const merlin_timing::StageOrigin&origin,Cycle at,std::vector<Token>gates,PostedReadAllocationResponse::Sink sink={},std::optional<Token>*request_admitted=nullptr,std::optional<Token>preallocated={}){
    const auto pub=token(),ready=token();const auto effects=allocation.source_request;
    const bool resident_get=resident_get_retirement_&&allocation.device_resident_no_probe;
    if(resident_get&&(!sink||!allocation.resident||allocation.inner_acquire||allocation.victim||
@@ -1698,10 +1695,10 @@ class PostedSourceObserver {
      },pub);
    },Q::Kind::memory_accept);return pub;
  }
- bool submit_read_allocations(const spike_timing::ReadAllocationEffectsV7&batch,const merlin_timing::StageOrigin&origin,Cycle at,
+ bool submit_read_allocations(const spike_timing::ReadAllocationEffects&batch,const merlin_timing::StageOrigin&origin,Cycle at,
                               void*cookie,spike_timing::ReadAllocationReady completed,PostedReadAllocationResponse::Sink sink={},std::optional<Token>preallocated={},const std::vector<Token>*cpu_preallocated=nullptr){
    const auto limit=s_.number("limits.memory_entries").value_or(65536);
-   if(batch.version!=7||batch.size!=sizeof(batch)||batch.snapshot_revision!=5||!batch.unavailable.empty()||!batch.source_request.latency||
+   if(batch.size!=sizeof(batch)||!batch.unavailable.empty()||!batch.source_request.latency||
       batch.response_stages!=2||batch.allocations.empty()||batch.allocations.size()>limit||!cold_write_||!read_allocation_service_||!completed){
      fail("read allocation batch lacks partitioned original source ownership");return false;}
    if(preallocated&&batch.allocations.size()!=1){fail("preallocated packet does not have exactly one original cache owner");return false;}
@@ -1747,7 +1744,7 @@ class PostedSourceObserver {
        once(prefix_published);s_.feature("target.posted.parent_writeback_prefix_publications",1);
      },Q::Kind::local_publish);
    }
-   auto children=std::make_shared<std::vector<spike_timing::ReadAllocationV7>>(batch.allocations);
+   auto children=std::make_shared<std::vector<spike_timing::ReadAllocation>>(batch.allocations);
    // All child walks inherit the original parent prefix edge. A child fill
    // may read a coherence value that the *enclosing store* will publish at
    // final completion. Its previous owner was already consumed by the
@@ -1791,7 +1788,7 @@ class PostedSourceObserver {
      if(i<addresses.size()){
        typed_write_admit(addresses[i],retired->at(i),[next,i](Cycle admitted){(*next)(i+1,admitted);},t,"cpu_read");return;
      }
-     spike_timing::ReadAllocationEffectsV7 batch;const auto status=classify(cookie,t,&batch);
+     spike_timing::ReadAllocationEffects batch;const auto status=classify(cookie,t,&batch);
      if(status==spike_timing::CpuReadLookupStatus::retry){
        // The native private controller may have accepted a real probe while
        // the LLC request waited. Keep these actual leases until its observed
@@ -1826,8 +1823,8 @@ class PostedSourceObserver {
    if(service.size!=sizeof(service)||!service.opaque||!service.admit){fail("invalid typed write service");return;}
    write_service_=service;
  }
- void memory_lookup_query(const merlin_timing::MemoryMilestoneQueryV2&query){
-   if(query.version!=2||query.size!=sizeof(query)||!query.opaque||!query.last_observation){fail("invalid native lookup query");return;}
+ void memory_lookup_query(const merlin_timing::MemoryMilestoneQuery&query){
+   if(query.size!=sizeof(query)||!query.opaque||!query.last_observation){fail("invalid native lookup query");return;}
    lookup_query_=query;
  }
  PostedSourceObserver(spike_timing::Services&s,Q&q,HardwareConfig h,StagedConfig config,ValueId base):s_(s),q_(q),h_(h),config_(std::move(config)),base_(base),reader_d_packets_(q){
