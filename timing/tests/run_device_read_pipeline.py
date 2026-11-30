@@ -8,7 +8,7 @@ def main():
  build.mkdir(parents=True,exist_ok=True)
  sp=importlib.util.spec_from_file_location('fixture',ROOT/'timing/tests/run_native.py');fixture=importlib.util.module_from_spec(sp);sp.loader.exec_module(fixture)
  model=fixture.fixture_model('0'*64);model['memory']['caches']['l2']={'sets':16,'ways':2,'line_bytes':64,'policy':'write_back_write_allocate'}
- model['memory']['paths'].update(cpu_data=['l1d','l2'],device=['l2']);model['memory']['transaction_accounting']='coherence_request_separate_v1'
+ model['memory']['paths'].update(cpu_data=['l1d','l2'],device=['l2']);model['memory']['transaction_accounting']='coherence_request_separate'
  model['parameters'].update({'memory.l2.hit_cycles':1,'memory.l2.miss_cycles':1})
  model['resources'].append({'id':3,'name':'memory.l1d.probe','capacity':1,'queue_capacity':2})
  model['memory']['caches']['l1d']['coherence_probe_service']={'schema':'merlin.private_cache_probe_service','resource':'memory.l1d.probe','beat_bytes':16,'lookup_cycles':20,'dirty_enter_cycles':1,'data_pipeline_cycles':2,'metadata_cycles':1}

@@ -46,7 +46,7 @@ MemorySystem::MemorySystem(const Model &model, merlin_timing::Engine &engine,
     feature_(std::string(path) + ".requested_write_bytes", 0);
   }
   if (const auto policy = model.document.get_optional<std::string>("memory.transaction_accounting")) {
-    if (*policy != "coherence_request_separate_v1")
+    if (*policy != "coherence_request_separate")
       throw std::invalid_argument("unsupported memory transaction accounting");
     separate_coherence_transactions_ = true;
   }

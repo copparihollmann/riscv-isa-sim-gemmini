@@ -166,7 +166,7 @@ def main():
     for mode in ("legacy", "separate"):
         changed = copy.deepcopy(coherent)
         if mode == "separate":
-            changed["memory"]["transaction_accounting"] = "coherence_request_separate_v1"
+            changed["memory"]["transaction_accounting"] = "coherence_request_separate"
         path = build / ("test-coherence-" + mode + ".json")
         path.write_text(json.dumps(changed))
         subprocess.run([str(exe), str(path), mode], check=True, timeout=30)
@@ -176,7 +176,7 @@ def main():
         cache["line_bytes"] = 64
         cache.pop("byte_service", None)
     probe["memory"]["coherence_granule"] = 64
-    probe["memory"]["transaction_accounting"] = "coherence_request_separate_v1"
+    probe["memory"]["transaction_accounting"] = "coherence_request_separate"
     for name in ("cpu_data", "cpu_fetch"): probe["memory"]["paths"][name] = ["l1d", "l2"]
     probe["parameters"].update({"memory.l1d.hit_cycles": 1, "memory.l1d.miss_cycles": 1})
     probe["resources"].append(dict(id=max(r["id"] for r in probe["resources"])+1,
