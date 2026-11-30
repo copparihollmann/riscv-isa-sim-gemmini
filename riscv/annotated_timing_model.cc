@@ -96,7 +96,7 @@ Model::Model(const std::string &path) {
   std::istringstream input(content.str());
   boost::property_tree::read_json(input, document);
   unique_keys(document);
-  if (document.get<std::string>("schema") != "merlin.annotated_spike_model.v1")
+  if (document.get<std::string>("schema") != "merlin.annotated_spike_model")
     throw std::invalid_argument("unsupported annotated Spike model schema");
   profile = document.get<std::string>("profile");
   if (profile != "phase1-public" && profile != "historical-private")
@@ -118,7 +118,7 @@ Model::Model(const std::string &path) {
   device = domain.at("device_sha256"); scope = domain.at("scope_sha256");
   if (const auto selected = document.get_child_optional("cpu.fp_operand_timing")) {
     if (selected->size() != 1 || selected->get<std::string>("schema", "") !=
-        "merlin.rocket_divsqrt_operand_timing.v1")
+        "merlin.rocket_divsqrt_operand_timing")
       throw std::invalid_argument("unsupported operand-dependent FP timing protocol");
     fp_operand_timing = true;
   }
@@ -184,7 +184,7 @@ void Model::bind_scope(const std::string &path, const std::string &elf, const st
       "begin_pc", "end_pc", "occurrence", "evidence_sha256"};
   std::set<std::string> observed;
   for (const auto &entry : binding) observed.insert(entry.first);
-  if (observed != expected || binding.get<std::string>("schema") != "merlin.spike_scope_binding.v1" ||
+  if (observed != expected || binding.get<std::string>("schema") != "merlin.spike_scope_binding" ||
       binding.get<std::string>("elf_sha256") != elf || binding.get<std::string>("input_sha256") != input ||
       binding.get<std::string>("scope_sha256") != scope)
     throw std::invalid_argument("scope binding differs from exact ELF/input/scope identity");

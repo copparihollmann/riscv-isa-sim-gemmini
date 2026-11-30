@@ -69,7 +69,7 @@ def main():
                 raise AssertionError("modified prepared source/manifest accepted")
     R.B.verify_sources(prepared / "sources", receipt["adapted_manifest"])
     R.write(args.output, {
-        "schema": "merlin.functional_rne_repair_checks.v1", "status": "pass",
+        "schema": "merlin.functional_rne_repair_checks", "status": "pass",
         "prepared_source": R.pin(prepared / "source-repair.json"),
         "test_source": R.pin(Path(__file__).with_name("rne_scale_test.cpp")),
         "commands": commands,

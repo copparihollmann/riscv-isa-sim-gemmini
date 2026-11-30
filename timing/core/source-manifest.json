@@ -126,6 +126,6 @@
       "sha256": "cf32aea3d5e1e3cd6473f2669d4e17d03d27393ddc63768ea17346ba82ca0c7d"
     }
   ],
-  "schema": "spike.timing_core.source_manifest.v1",
+  "schema": "spike.timing_core.source_manifest",
   "scope": "vendored timing-engine source byte identity only; no hardware or timing qualification"
 }

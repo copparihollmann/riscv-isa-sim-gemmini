@@ -24,9 +24,9 @@ inline std::optional<IntegerDividerBound> integer_divider_bound(const Model &mod
     keys.insert(entry.first);
   }
   const auto schema=selected->get<std::string>("schema");
-  const bool operand=schema=="merlin.rocket_integer_divider_operand_service.v2";
+  const bool operand=schema=="merlin.rocket_integer_divider_operand_service";
   if (keys != expected || (!operand&&schema!=
-      "merlin.rocket_integer_divider_service_bound.v1") ||
+      "merlin.rocket_integer_divider_service_bound") ||
       selected->get<unsigned>("xlen") != 64 || selected->get<unsigned>("div_unroll") != 1 ||
       !selected->get<bool>("early_out") || selected->get<unsigned>("early_out_granularity") != 1 ||
       selected->get<std::string>("response_ready") != "assumed_immediate" ||

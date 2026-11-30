@@ -19,7 +19,7 @@ public:
     if (!out_) throw std::runtime_error("cannot open timing event trace");
   }
   void header(const std::string &model, const std::string &elf, const std::string &scope) {
-    append("{\"schema\":\"merlin.modeled_event_trace.v1\",\"model_sha256\":" + json_string(model) +
+    append("{\"schema\":\"merlin.modeled_event_trace\",\"model_sha256\":" + json_string(model) +
            ",\"elf_sha256\":" + json_string(elf) + ",\"scope_binding_sha256\":" + json_string(scope) +
            ",\"meaning\":\"modeled constraints; not physical stalls\"}");
   }

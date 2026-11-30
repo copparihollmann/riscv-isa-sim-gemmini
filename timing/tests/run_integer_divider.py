@@ -19,11 +19,11 @@ model['parameters'].pop('cpu.divide.latency_cycles', None)
 model['parameters'].pop('cpu.divide.occupancy_cycles', None)
 model['resources'].append(dict(id=127, name='cpu.muldiv', capacity=1, queue_capacity=0))
 model.setdefault('cpu_execution_resources', {}).update({'cpu.divide':'cpu.muldiv', 'cpu.multiply':'cpu.muldiv'})
-selection = dict(schema='merlin.rocket_integer_divider_service_bound.v1', xlen=64,
+selection = dict(schema='merlin.rocket_integer_divider_service_bound', xlen=64,
     div_unroll=1, early_out=True, early_out_granularity=1,
     response_ready='assumed_immediate', rtl_sha256='a'*64, source_sha256='b'*64)
 selected=copy.deepcopy(model); selected.setdefault('cpu', {})['integer_divider_service']=selection
-operand=copy.deepcopy(selected);operand['cpu']['integer_divider_service']['schema']='merlin.rocket_integer_divider_operand_service.v2'
+operand=copy.deepcopy(selected);operand['cpu']['integer_divider_service']['schema']='merlin.rocket_integer_divider_operand_service'
 cases=[('legacy',model,'legacy'),('selected',selected,'selected'),('operand',operand,'selected')]
 for name,key,value in [('unroll','div_unroll',2),('xlen','xlen',32),('earlyout','early_out',False),
     ('granularity','early_out_granularity',2),('backpressure','response_ready','unbounded'),

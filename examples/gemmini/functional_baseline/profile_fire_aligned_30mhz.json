@@ -33,7 +33,7 @@
   "platform": "xilinx_alveo_u250",
   "policy": "FireSim-selected 5b1254a7 receiver unchanged; no-FSM policy is enforced independently by the compiler grader",
   "rtl_elaboration_source_lineage": "Chipyard 009e85b05ca817a15fcd6c3fe4eedd86cc2a3617 with Gemmini 63f0b68a68f185a016a2993f2fb32e1661ea9e6c; historical FireSim dirty overlay unproven",
-  "schema": "merlin.functional_spike_profile.v1",
+  "schema": "merlin.functional_spike_profile",
   "software_abi": {
     "accumulator_bytes": 4,
     "accumulator_rows": 1024,

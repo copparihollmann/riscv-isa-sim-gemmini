@@ -51,7 +51,7 @@ keeps the lookup result unknown even when the response is complete. A flush
 inside the refill prevents publication of the line.
 
 The memory observer can explicitly select the provisional
-`memory.fetch_refill_timeline` schema `merlin.provisional_fetch_refill.v1` with
+`memory.fetch_refill_timeline` schema `merlin.provisional_fetch_refill` with
 assumptions `demand_only_immediate_replay_no_backpressure`. It replaces the scalar
 price only for private first-cache misses with a modeled second-cache hit. It
 preserves slot dependencies, reports response/visibility/lookup milestones and

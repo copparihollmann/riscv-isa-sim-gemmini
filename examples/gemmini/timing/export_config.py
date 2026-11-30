@@ -88,7 +88,7 @@ def export(public_library: Path, rocc_header: Path, profile: str = "stock_u250")
     if "typedef int8_t elem_t;" not in params or "typedef int32_t acc_t;" not in params:
         raise ValueError("public ABI element type declarations differ")
     return {
-        "schema": "gemmini.annotated_spike.target.v1",
+        "schema": "gemmini.annotated_spike.target",
         "target_config": "FireSimGemminiRocketConfig",
         "provenance": {
             "platform": "xilinx_alveo_u250",

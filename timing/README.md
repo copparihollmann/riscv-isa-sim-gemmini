@@ -49,7 +49,7 @@ exported bundles build independently using its canonical standard-library helper
 Neither route depends on the OOT compiler repository. Phase 1 produces that
 compiler independently; simulator sources and selfchecks are operator inputs.
 
-The model schema is `merlin.annotated_spike_model.v1`. It contains:
+The model schema is `merlin.annotated_spike_model`. It contains:
 
 - `profile`: `phase1-public` or `historical-private`;
 - `domain`: device, source-engine, feature-schema, memory-regime, scope and measured
@@ -72,7 +72,7 @@ retain unknown queue sizes and prices rather than filling them with guesses.
 ## Semantics and limits
 
 An explicit `cpu.fp_operand_timing` selection with schema
-`merlin.rocket_divsqrt_operand_timing.v1` distinguishes scalar S/D division and
+`merlin.rocket_divsqrt_operand_timing` distinguishes scalar S/D division and
 square-root special inputs from the normal class. The observer reads the actual
 pre-instruction NaN-boxed operands and applies the selected HardFloat
 `normalCase` test: zero/NaN/infinity, or a negative square-root input. Positive
@@ -85,7 +85,7 @@ unchanged. This classification supplies no latency calibration or hardware
 qualification; the model must separately justify its selected prices.
 
 An explicitly selected cache may declare `byte_service` with schema
-`merlin.cache_boundary_byte_service.v1` and a named resource, plus the positive
+`merlin.cache_boundary_byte_service` and a named resource, plus the positive
 price `memory.<cache>.per_byte_cycles`. Each architectural event charges the
 union of the exact byte intervals that reach that cache, on hits and misses.
 The selected resource receives the corresponding occupancy; a parent-cache hit
@@ -128,8 +128,8 @@ sparse byte taint through actual loads/stores; partial overwrites retain the
 remaining taint. A counter spill alone is not a refusal. Device input reads
 must be independent of those counter values.
 
-Fresh reports use `merlin.annotated_spike_report.v2`. The independent
-`feature_observation` contract (`merlin.spike_feature_observation.v1`) records
+Fresh reports use `merlin.annotated_spike_report`. The independent
+`feature_observation` contract (`merlin.spike_feature_observation`) records
 count completeness, exact scope, primary instruction vocabulary and coverage,
 and unresolved count semantics. Complete counts do not imply complete native
 timing, hardware qualification or independent output equivalence. Missing
@@ -147,7 +147,7 @@ The model never substitutes estimated cycles into the guest counter.
 
 For a capsule kernel-call label, an internal counter read must not become a
 boundary. `counter_pc_pair` requires a bounded JSON binding with schema
-`merlin.spike_scope_binding.v1`, exact `elf_sha256`, `input_sha256` and
+`merlin.spike_scope_binding`, exact `elf_sha256`, `input_sha256` and
 `scope_sha256`, distinct aligned numeric `begin_pc`/`end_pc`, zero-based
 `occurrence`, and `evidence_sha256` identifying the independent boundary review.
 Only matching executed counter instructions delimit its windows. The report
@@ -185,7 +185,7 @@ comparisons require RTL measurement.
 ### Optional serialized private-cache probe service
 
 A cache may select `coherence_probe_service` with schema
-`merlin.private_cache_probe_service.v1`, a capacity-one `resource`, `beat_bytes`,
+`merlin.private_cache_probe_service`, a capacity-one `resource`, `beat_bytes`,
 and bounded source-derived `lookup_cycles`, `dirty_enter_cycles`,
 `data_pipeline_cycles`, and `metadata_cycles`. It applies only to actual private
 cache hits invalidated by the existing selected device-coherence policy.
@@ -209,7 +209,7 @@ floor. Selecting it cannot qualify the whole-SoC estimator.
 ### Provisional Rocket integer-divider bound
 
 `cpu.integer_divider_service` may explicitly select
-`merlin.rocket_integer_divider_service_bound.v1`, with `xlen: 64`,
+`merlin.rocket_integer_divider_service_bound`, with `xlen: 64`,
 `div_unroll: 1`, `early_out: true`, `early_out_granularity: 1`,
 `response_ready: "assumed_immediate"`, and SHA256 pins `rtl_sha256` and
 `source_sha256`. The selector must be reviewed against the elaborated module;
@@ -293,7 +293,7 @@ Focused no-simulation check: `python timing/tests/run_memory_milestones.py
 ### Optional source-owned device read pipeline
 
 `memory.device_read_pipeline` is an explicit inactive source-law selection,
-not a fitted price or a default. Schema `merlin.source_device_read_pipeline.v1`
+not a fitted price or a default. Schema `merlin.source_device_read_pipeline`
 requires `enabled:1`, the single `device` path's `cache`, positive bounded
 `directory_stages`, `mshr_plan_stages`, `source_d_stages`,
 `scalar_lookup_cycles`, and `source_receipt_sha256`. The unchanged cache hit

@@ -26,7 +26,7 @@ def sha(path: Path) -> str:
 
 def verify_package(root: Path) -> dict:
     manifest = json.loads((root / "sources.json").read_text())
-    if manifest["schema"] != "merlin.functional_spike_sources.v1":
+    if manifest["schema"] != "merlin.functional_spike_sources":
         raise ValueError("unexpected functional source manifest")
     for name, expected in manifest["package_files"].items():
         if Path(name).name != name or sha(root / name) != expected:
@@ -227,7 +227,7 @@ def build(
     verify_sources(sources, manifest, built=True)
     verify_package(package)
     receipt = {
-        "schema": "merlin.functional_spike_deployment.v1",
+        "schema": "merlin.functional_spike_deployment",
         "status": "built_not_executed",
         "functional_qualification": "not_established",
         "timing_qualification": "not_applicable",

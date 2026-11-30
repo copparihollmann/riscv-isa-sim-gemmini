@@ -53,7 +53,7 @@ def corrected_header(raw: bytes) -> bytes:
 
 def _baseline(root: Path) -> dict:
     deployment = json.loads((root / "deployment.json").read_text())
-    if deployment["schema"] != "merlin.functional_spike_deployment.v1":
+    if deployment["schema"] != "merlin.functional_spike_deployment":
         raise ValueError("expected the original pristine functional deployment")
     for name, item in deployment["artifacts"].items():
         path = root / name
@@ -124,7 +124,7 @@ def prepare(library_repo: Path, baseline: Path, output: Path) -> dict:
     for name in ("rne_repair.py", "build.py", "export.py"):
         shutil.copyfile(Path(__file__).with_name(name), tooling / name)
     receipt = {
-        "schema": "merlin.functional_rne_source_repair.v1",
+        "schema": "merlin.functional_rne_source_repair",
         "baseline": str(baseline),
         "baseline_deployment": pin(baseline / "deployment.json"),
         "upstream_archive": pin(archive),
@@ -197,7 +197,7 @@ def build(prepared: Path, spike_prefix: Path, cxx: str = "g++") -> dict:
     _baseline(baseline)
     dependencies = shlex.split(dependency_file.read_text().replace("\\\n", " ").split(":", 1)[1])
     output = {
-        "schema": "merlin.functional_spike_corrected_deployment.v1",
+        "schema": "merlin.functional_spike_corrected_deployment",
         "status": "built_not_executed",
         "source_repair": pin(source_receipt),
         "baseline_deployment": receipt["baseline_deployment"],

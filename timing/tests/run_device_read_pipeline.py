@@ -11,11 +11,11 @@ def main():
  model['memory']['paths'].update(cpu_data=['l1d','l2'],device=['l2']);model['memory']['transaction_accounting']='coherence_request_separate_v1'
  model['parameters'].update({'memory.l2.hit_cycles':1,'memory.l2.miss_cycles':1})
  model['resources'].append({'id':3,'name':'memory.l1d.probe','capacity':1,'queue_capacity':2})
- model['memory']['caches']['l1d']['coherence_probe_service']={'schema':'merlin.private_cache_probe_service.v1','resource':'memory.l1d.probe','beat_bytes':16,'lookup_cycles':20,'dirty_enter_cycles':1,'data_pipeline_cycles':2,'metadata_cycles':1}
+ model['memory']['caches']['l1d']['coherence_probe_service']={'schema':'merlin.private_cache_probe_service','resource':'memory.l1d.probe','beat_bytes':16,'lookup_cycles':20,'dirty_enter_cycles':1,'data_pipeline_cycles':2,'metadata_cycles':1}
  paths=[]
  for name in ('old','source','bad_scalar'):
   row=copy.deepcopy(model)
-  if name!='old':row['memory']['device_read_pipeline']={'schema':'merlin.source_device_read_pipeline.v1','enabled':1,'cache':'l2','directory_stages':1,'mshr_plan_stages':1,'source_d_stages':2,'scalar_lookup_cycles':1,'source_receipt_sha256':'0'*64}
+  if name!='old':row['memory']['device_read_pipeline']={'schema':'merlin.source_device_read_pipeline','enabled':1,'cache':'l2','directory_stages':1,'mshr_plan_stages':1,'source_d_stages':2,'scalar_lookup_cycles':1,'source_receipt_sha256':'0'*64}
   if name=='bad_scalar':row['parameters']['memory.l2.miss_cycles']=2
   path=build/(name+'.json');path.write_text(json.dumps(row));paths.append(path)
  binary=build/'device_read_pipeline';flags=['g++','-std=c++20','-O1','-g0','-I'+str(ROOT/'timing'),'-I'+str(ROOT/'timing/core/include')]

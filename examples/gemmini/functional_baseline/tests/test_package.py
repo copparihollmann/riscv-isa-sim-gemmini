@@ -29,7 +29,7 @@ class PackageTests(unittest.TestCase):
         payload = b"pinned public source"
         (self.root / "spike.tar").write_bytes(payload)
         manifest = {
-            "schema": "merlin.functional_spike_sources.v1",
+            "schema": "merlin.functional_spike_sources",
             "package_files": {},
             "sources": {
                 "spike": {

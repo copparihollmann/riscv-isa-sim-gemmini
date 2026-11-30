@@ -83,7 +83,7 @@ class BuildCustody(unittest.TestCase):
                 "bytes": len(data),
                 "sha256": hashlib.sha256(data).hexdigest(),
             })
-        self.assertEqual(core["schema"], "spike.timing_core.source_manifest.v1")
+        self.assertEqual(core["schema"], "spike.timing_core.source_manifest")
         self.assertEqual(core["members"], observed)
         for row in core["members"]:
             if "timing/core/" + row["path"] in members:

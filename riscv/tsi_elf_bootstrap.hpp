@@ -6,7 +6,6 @@
 #include <fstream>
 #include <limits>
 #include <iterator>
-#include <map>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -68,8 +67,7 @@ struct TsiElfBootstrap {
   std::uint64_t bytes=0;
 };
 inline TsiElfBootstrap tsi_elf_bootstrap(const std::string &path,
-                                        std::uint64_t sets,std::uint64_t line_bytes,
-                                        bool serialized_tsi64_directory=false) {
+                                        std::uint64_t sets,std::uint64_t line_bytes) {
   if(!sets || !line_bytes || (line_bytes&(line_bytes-1)) || sets>(1<<20))
     throw std::invalid_argument("loader bootstrap cache geometry unsupported");
   std::ifstream file(path,std::ios::binary);
@@ -91,7 +89,7 @@ inline TsiElfBootstrap tsi_elf_bootstrap(const std::string &path,
   const auto off=u(h.data()+32,8),entry=u(h.data()+54,2),count=u(h.data()+56,2);
   if(entry!=56 || !count || count>128 || off>size || count>(size-off)/entry)
     throw std::invalid_argument("loader bootstrap program headers unsupported");
-  TsiElfBootstrap out;std::map<std::uint64_t,std::uint64_t> per_set;std::set<std::uint64_t> seen_lines;
+  TsiElfBootstrap out;std::set<std::uint64_t> seen_lines;
   auto transaction=[&](std::uint64_t address,std::uint64_t bytes,bool write){
     // TSIToTileLink emits one64-bit masked Put per beat and awaits its Dack.
     // A memif edge RMW Get is four bytes; every beat is a separate directory
@@ -109,9 +107,6 @@ inline TsiElfBootstrap tsi_elf_bootstrap(const std::string &path,
     transaction(address,bytes,true);
     const auto last=(address+bytes-1)/line_bytes;
     for(auto line=address/line_bytes;;++line){
-      const auto inserted=per_set.emplace(line%sets,line);
-      if(!serialized_tsi64_directory && !inserted.second && inserted.first->second!=line)
-        throw std::invalid_argument("loader bootstrap replacement-dependent initial cache set");
       if(seen_lines.insert(line).second)out.lines.push_back(line);
       if(line==last)break;
     }

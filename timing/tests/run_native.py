@@ -60,7 +60,7 @@ def fixture_model(engine_sha):
         "policy": "write_back_write_allocate",
     }
     return {
-        "schema": "merlin.annotated_spike_model.v1",
+        "schema": "merlin.annotated_spike_model",
         "profile": "phase1-public",
         "domain": domain,
         "scope": {"kind": "counter_pair", "index": 0},
@@ -151,7 +151,7 @@ def main():
     annotated, report = observe(model)
     assert baseline.stdout == annotated.stdout, (baseline.stdout, annotated.stdout)
     assert report["functional_status"] == "PASS"
-    assert report["schema"] == "merlin.annotated_spike_report.v2"
+    assert report["schema"] == "merlin.annotated_spike_report"
     assert report["feature_observation"]["complete"] is True
     assert report["feature_observation"]["counted_cpu_instructions"] == report["counter_windows"][0]["instructions"]
     assert report["timing_complete"], report["unresolved"]
@@ -198,7 +198,7 @@ def main():
          inner_source, "-o", inner_elf])
     _, adjacent = observe(model, inner_elf)
     binding = {
-        "schema": "merlin.spike_scope_binding.v1",
+        "schema": "merlin.spike_scope_binding",
         "elf_sha256": hashlib.sha256(inner_elf.read_bytes()).hexdigest(),
         "input_sha256": hashlib.sha256(b"").hexdigest(),
         "scope_sha256": model["domain"]["scope_sha256"],

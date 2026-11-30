@@ -16,7 +16,7 @@ inline std::optional<BitmanipAluService> bitmanip_alu_service(const Model&model)
    "initiation_interval","selected_isa_sha256","decode_source_sha256","alu_source_sha256","pipeline_source_sha256","rtl_sha256"};
  std::set<std::string>keys;for(const auto&e:*selected){if(!e.second.empty())throw std::invalid_argument("nested bitmanip ALU law");keys.insert(e.first);}
  const auto isa=model.document.get<std::string>("cpu.isa","");
- if(keys!=expected||selected->get<std::string>("schema")!="merlin.rocket_bitmanip_alu_service.v1"||
+ if(keys!=expected||selected->get<std::string>("schema")!="merlin.rocket_bitmanip_alu_service"||
     selected->get<unsigned>("xlen")!=64||!selected->get<bool>("zba")||!selected->get<bool>("zbb")||!selected->get<bool>("zbs")||
     selected->get<unsigned>("execute_to_memory_stages")!=1||selected->get<unsigned>("initiation_interval")!=1||
     isa.find("_zba")==std::string::npos||isa.find("_zbb")==std::string::npos||isa.find("_zbs")==std::string::npos)

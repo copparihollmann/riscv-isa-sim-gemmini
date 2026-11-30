@@ -77,7 +77,7 @@ the specialized bundle, in addition to checking membership and tamper rejection.
 
 `timing/core/source-manifest.json` records the complete vendored engine source
 roster and SHA-256 hashes. This copy includes local engine changes and uses
-the `spike.timing_core.source_manifest.v1` schema. It is not an unmodified
+the `spike.timing_core.source_manifest` schema. It is not an unmodified
 export from a different revision of `merlin-timing`.
 
 `timing/build.py --build-dir /path/to/build --identity-only` generates a source

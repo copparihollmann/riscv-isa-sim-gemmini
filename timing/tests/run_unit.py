@@ -94,7 +94,7 @@ def main():
     fetch["memory"]["paths"] = {"cpu_fetch": ["l1i", "l2"], "cpu_data": ["l1d", "l2"], "device": ["l2"]}
     for name in ("l1i", "l1d", "l2"):
         fetch["parameters"].update({f"memory.{name}.hit_cycles": 1, f"memory.{name}.miss_cycles": 1})
-    service = dict(schema="merlin.provisional_fetch_refill.v1",
+    service = dict(schema="merlin.provisional_fetch_refill",
         assumptions="demand_only_immediate_replay_no_backpressure", beat_bytes=16,
         first_response_cycles=6, beat_interval_cycles=1, line_visible_after_last_cycles=1,
         lookup_response_cycles=2, request_accept_cycles=2)
@@ -117,10 +117,10 @@ def main():
         subprocess.run([str(exe), str(path), mode if mode in ("legacy", "selected") else "reject"],
                        check=True, timeout=30)
     for mode, selection in (
-        ("selected", {"schema": "merlin.rocket_divsqrt_operand_timing.v1"}),
+        ("selected", {"schema": "merlin.rocket_divsqrt_operand_timing"}),
         ("reject", {}),
         ("reject", {"schema": "unknown"}),
-        ("reject", {"schema": "merlin.rocket_divsqrt_operand_timing.v1", "extra": 1}),
+        ("reject", {"schema": "merlin.rocket_divsqrt_operand_timing", "extra": 1}),
     ):
         changed = copy.deepcopy(model)
         changed["cpu"]["fp_operand_timing"] = selection
@@ -130,7 +130,7 @@ def main():
     selected = copy.deepcopy(model)
     selected["resources"].append({"id": 3, "name": "memory.cache_boundary", "capacity": 1, "queue_capacity": 0})
     selected["memory"]["caches"]["l1"]["byte_service"] = {
-        "schema": "merlin.cache_boundary_byte_service.v1", "resource": "memory.cache_boundary"}
+        "schema": "merlin.cache_boundary_byte_service", "resource": "memory.cache_boundary"}
     selected["parameters"]["memory.l1.per_byte_cycles"] = .5
     for mode in ("selected", "schema", "resource", "price", "zero_price"):
         changed = copy.deepcopy(selected)
@@ -190,12 +190,12 @@ def main():
         changed = copy.deepcopy(probe)
         if mode != "legacy":
             changed["memory"]["caches"]["l1d"]["coherence_probe_service"] = dict(
-                schema="merlin.private_cache_probe_service.v1", resource="memory.l1d.probe",
+                schema="merlin.private_cache_probe_service", resource="memory.l1d.probe",
                 beat_bytes=16, lookup_cycles=2, dirty_enter_cycles=1,
                 data_pipeline_cycles=2, metadata_cycles=1)
         if mode in ("response", "invalid-response"):
             changed["memory"]["caches"]["l1d"]["coherence_probe_service"]["write_response"] = dict(
-                schema="merlin.provisional_probe_write_response.v1",
+                schema="merlin.provisional_probe_write_response",
                 scope="offset_zero_wormhole_no_backpressure", block_bytes=64,
                 pipeline_cycles=9)
             if mode == "invalid-response":

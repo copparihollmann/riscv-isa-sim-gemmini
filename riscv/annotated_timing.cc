@@ -169,7 +169,7 @@ public:
           for (const auto *path : {".normal", ".special"})
             add_feature(std::string(name) + ".f" + std::to_string(width) + path, 0);
     if(const auto selected=model.document.get_child_optional("cpu.fetch_parcel_buffer")){
-      if(selected->get<std::string>("schema","")!="merlin.rocket_ibuf_retained_parcel.v1"||
+      if(selected->get<std::string>("schema","")!="merlin.rocket_ibuf_retained_parcel"||
          selected->get<unsigned>("fetch_bytes",0)!=4||selected->get<unsigned>("parcel_bytes",0)!=2||
          selected->get<unsigned>("retained_parcels",0)!=1||selected->get<unsigned>("decode_width",0)!=1||
          !is_digest(selected->get<std::string>("source_sha256",""))||
@@ -438,7 +438,7 @@ public:
           throw std::invalid_argument("deferred CPU lookup requires selected native V10 finite read intake");
       }
       if(const auto selected=model.document.get_child_optional("cpu.instruction_miss_service")){
-        if(selected->get<std::string>("schema","")!="merlin.rocket_demand_icache_controller.v1"||
+        if(selected->get<std::string>("schema","")!="merlin.rocket_demand_icache_controller"||
            selected->get<std::string>("scope","")!="one_demand_no_itim_always_ready_refill"||
            selected->get<unsigned>("line_bytes",0)!=64||selected->get<unsigned>("beat_bytes",0)!=16||
            selected->get<unsigned>("tile_a_queue_entries",0)!=2||selected->get<unsigned>("tile_d_queue_entries",0)!=2||
@@ -503,12 +503,11 @@ public:
       std::ifstream old(report_path); std::array<char,128> prefix{};
       old.read(prefix.data(),prefix.size());
       const std::string previous(prefix.data(), old.gcount());
-      if (previous.find("merlin.annotated_spike_report.v1") == std::string::npos &&
-          previous.find("merlin.annotated_spike_report.v2") == std::string::npos)
+      if (previous.find("merlin.annotated_spike_report") == std::string::npos)
         throw std::invalid_argument("timing output would replace a nonreport file");
     }
     std::ofstream pending(report_path, std::ios::binary | std::ios::trunc);
-    if (!pending || !(pending << "{\"schema\":\"merlin.annotated_spike_report.v2\",\"timing_complete\":false,\"status\":\"running\"}\n"))
+    if (!pending || !(pending << "{\"schema\":\"merlin.annotated_spike_report\",\"timing_complete\":false,\"status\":\"running\"}\n"))
       throw std::runtime_error("cannot initialize incomplete timing output");
   }
   CpuCost cpu_cost(const std::string &priced, const std::string &kind) {
@@ -1062,7 +1061,7 @@ public:
     const bool complete = completed && event_complete && scope_reasons.empty() && exit_code == 0 && estimate.has_value();
     const std::string estimated_json = complete ? std::to_string(estimate.value_or(0)) : "null";
     std::ostringstream out;
-    out << "{\"schema\":\"merlin.annotated_spike_report.v2\",\"profile\":" << json_string(model.profile)
+    out << "{\"schema\":\"merlin.annotated_spike_report\",\"profile\":" << json_string(model.profile)
         << ",\"device_sha256\":" << json_string(model.device)
         << ",\"domain_sha256\":" << json_string(sha256_bytes(model.domain_json()))
         << ",\"domain\":" << model.domain_json()
@@ -1139,7 +1138,7 @@ public:
             cold_write_report():std::string("null"))+
           ",\"qualification\":\"not_established\",\"limitations\":[\"general LLC/MSHR and lower memory response arbitration not source closed\",\"raw packet coverage requires original full-packet rows and admitted cache ownership\",\"typed write admission is conditional and does not imply broader coverage\"]}") : "null")
         << ",\"instructions\":" << instructions << ",\"aborted_instructions\":" << aborted_instructions
-        << ",\"feature_observation\":{\"schema\":\"merlin.spike_feature_observation.v1\",\"complete\":"
+        << ",\"feature_observation\":{\"schema\":\"merlin.spike_feature_observation\",\"complete\":"
         << (counts_complete ? "true" : "false") << ",\"scope_instructions\":" << counted_instructions
         << ",\"counted_cpu_instructions\":" << cpu_total << ",\"scope_kind\":" << json_string(scope_kind)
         << ",\"window_index\":" << (scoped ? std::to_string(model.scope_window) : "null")
@@ -1178,7 +1177,7 @@ public:
       out << "\"event timing or accounting is incomplete\"";
     }
     out << "],\"whole_trace_timing_complete\":" << (!accounting_stopped && observed.complete && unresolved.empty() ? "true" : "false")
-        << ",\"timing_accounting\":{\"schema\":\"merlin.observer_accounting.v1\",\"policy\":"
+        << ",\"timing_accounting\":{\"schema\":\"merlin.observer_accounting\",\"policy\":"
         << json_string(stop_after_selected_scope ? "through_selected_counter_end" : "whole_trace")
         << ",\"stopped_after_selected_scope\":" << (accounting_stopped ? "true" : "false")
         << ",\"modeled_instructions\":" << accounted_instructions
@@ -1200,7 +1199,7 @@ public:
     }
     out << "]}";
     if (scoped_resources) {
-      out << ",\"scoped_resource_activity\":{\"schema\":\"merlin.scoped_resource_activity.v1\",\"source_kind\":\"modeled\","
+      out << ",\"scoped_resource_activity\":{\"schema\":\"merlin.scoped_resource_activity\",\"source_kind\":\"modeled\","
           << "\"unit\":\"model_cycles\",\"complete\":" << (complete && scoped_resources->complete() ? "true" : "false")
           << ",\"scope_sha256\":" << json_string(model.scope) << ",\"model_sha256\":" << json_string(model.digest)
           << ",\"elf_sha256\":" << json_string(elf_digest) << ",\"scope_binding_sha256\":" << json_string(model.scope_binding_digest)
@@ -1226,7 +1225,7 @@ public:
     }
     if(source_actors){
       const bool available=complete&&source_actors->complete();
-      out<<",\"scoped_source_actor_activity\":{\"schema\":\"merlin.scoped_source_actor_activity.v1\",\"source_kind\":\"modeled_source_actor\",\"unit\":\"model_cycles\",\"complete\":"<<(available?"true":"false")
+      out<<",\"scoped_source_actor_activity\":{\"schema\":\"merlin.scoped_source_actor_activity\",\"source_kind\":\"modeled_source_actor\",\"unit\":\"model_cycles\",\"complete\":"<<(available?"true":"false")
          <<",\"model_sha256\":"<<json_string(model.digest)<<",\"elf_sha256\":"<<json_string(elf_digest)
          <<",\"scope_sha256\":"<<json_string(model.scope)<<",\"scope_binding_sha256\":"<<json_string(model.scope_binding_digest)
          <<",\"begin_cycle\":"<<cycle_json(source_actors->first())<<",\"end_cycle\":"<<cycle_json(source_actors->last())
@@ -1252,7 +1251,7 @@ public:
     }
     if (model.scope_pc_pair)
       out << ",\"scope_binding_sha256\":" << json_string(model.scope_binding_digest)
-          << ",\"scope_binding\":{\"schema\":\"merlin.spike_scope_binding.v1\",\"elf_sha256\":" << json_string(elf_digest)
+          << ",\"scope_binding\":{\"schema\":\"merlin.spike_scope_binding\",\"elf_sha256\":" << json_string(elf_digest)
           << ",\"input_sha256\":" << json_string(input_digest) << ",\"scope_sha256\":" << json_string(model.scope)
           << ",\"begin_pc\":" << model.scope_begin_pc << ",\"end_pc\":" << model.scope_end_pc
           << ",\"occurrence\":" << model.scope_window << ",\"evidence_sha256\":" << json_string(model.scope_binding_evidence) << '}';

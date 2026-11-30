@@ -8,7 +8,7 @@ int main(int argc,char**argv){
  model.prices.erase("cpu.bitmanip.latency_cycles");model.prices.erase("cpu.bitmanip.occupancy_cycles");
  auto&cpu=model.document.get_child("cpu");cpu.put("isa","rv64imafdcb_zba_zbb_zbs");
  boost::property_tree::ptree law;
- law.put("schema","merlin.rocket_bitmanip_alu_service.v1");law.put("xlen",64);
+ law.put("schema","merlin.rocket_bitmanip_alu_service");law.put("xlen",64);
  for(auto key:{"zba","zbb","zbs"})law.put(key,true);
  law.put("execute_to_memory_stages",1);law.put("initiation_interval",1);
  for(auto key:{"selected_isa_sha256","decode_source_sha256","alu_source_sha256","pipeline_source_sha256","rtl_sha256"})law.put(key,std::string(64,'0'));

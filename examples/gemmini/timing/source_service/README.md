@@ -155,35 +155,28 @@ response arbitration or a grant of timing accuracy. Defaults are unchanged.
 
 ### Optional selected-TSI loader initial state
 
-`memory.initial_state` schema `merlin.tsi_elf_cache_bootstrap.v1` is an
+`memory.initial_state` schema `merlin.tsi_elf_cache_bootstrap` is an
 observer-only, source-reviewed initial state. It requires an ELF64 little-endian
 RISC-V EXEC image, PT_LOAD physical addresses, selected TSI alignment 4 and chunk
-size 1024, shared cache `l2`, replacement scope `one_loaded_line_per_set`, and
-an exact `source_receipt_sha256`. The normal review binds the selected gSIM
+size 1024, shared cache `l2`, replacement scope `serialized_tsi64_directory_reads`,
+an exact `source_receipt_sha256` and a source-reviewed
+`directory_read_contract_sha256`. The normal review binds the selected gSIM
 invocation without `+loadmem`, cache-flush or extra payload options to the actual
 loader sources. The observer reopens the executed ELF and reproduces file/BSS
 write address coverage, including memif edge read/modify/write ordering.
 
-The loader's completed TileLink writes seed shared-cache dirty lines before
-CPU timing begins; private caches and all prices remain unchanged. No guest
-work or resource occupancy is invented. Any two distinct loaded lines mapping
-to one set refuse the bootstrap and make timing unresolved, even when they
-could fit multiple ways: the selected directory uses random replacement rather
-than invalid-way-first allocation. Supporting those cases requires a checked
-selected replacement/loader event model. Feature counters report applied state,
-loaded lines/chunks/bytes, or explicit unsupported coverage. Absence of the
-selection preserves cold initialization. This is a gSIM loading-domain option;
-it does not establish FireSim bootstrap or external-memory equivalence.
-
-Prospective schema `merlin.tsi_elf_cache_bootstrap.v2` additionally requires a
-source-reviewed `directory_read_contract_sha256`, replacement scope
-`serialized_tsi64_directory_reads`, and an explicit
-`memory.caches.l2.replacement` object. That object selects
-`merlin.read_stepped_lfsr_replacement.v1` with source widths, taps, reset seed
-and receipt binding. The loader replays every 64-bit masked Put and edge RMW
-Get, including cache hits, then preserves the resulting replacement state for
-subsequent modeled directory lookups. Unlike v1 it can represent conflicting
-sets. It is a separate source contract; v1 reviews do not admit v2.
+It also requires an explicit `memory.caches.l2.replacement` object selecting
+`merlin.read_stepped_lfsr_replacement` with source widths, taps, reset seed
+and receipt binding. The loader's completed TileLink writes seed shared-cache
+dirty lines before CPU timing begins: every 64-bit masked Put and edge RMW Get
+is replayed as a directory lookup, including cache hits, so loaded lines that
+conflict in one set are represented rather than refused, and the resulting
+replacement state carries into subsequent modeled directory lookups. Private
+caches and all prices remain unchanged; no guest work or resource occupancy is
+invented. Feature counters report applied state, loaded lines/chunks/bytes,
+directory reads, or explicit unsupported coverage. Absence of the selection
+preserves cold initialization. This is a gSIM loading-domain option; it does
+not establish FireSim bootstrap or external-memory equivalence.
 
 The native L2 replacement selection is optional and defaults to the existing
 policy. A reviewed source profile must establish that each accepted memory

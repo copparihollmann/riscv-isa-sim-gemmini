@@ -8,7 +8,7 @@ void parent_phase_checks(const Model&base){
  // Synthetic set count, same selected8-way source replacement law. Every
  // address maps to one set; this needs only115 original scalar stores.
  model.document.put("memory.caches.l1d.ways",8);model.document.put("memory.caches.l2.ways",8);
- model.document.put("memory.caches.l2.replacement.schema","merlin.read_stepped_lfsr_replacement.v1");
+ model.document.put("memory.caches.l2.replacement.schema","merlin.read_stepped_lfsr_replacement");
  model.document.put("memory.caches.l2.replacement.width",16);model.document.put("memory.caches.l2.replacement.feedback_mask",46080);
  model.document.put("memory.caches.l2.replacement.seed",1);model.document.put("memory.caches.l2.replacement.selection_bits",10);
  model.document.put("memory.caches.l2.replacement.source_receipt_sha256",std::string(64,'0'));

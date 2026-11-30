@@ -57,7 +57,7 @@
       "queue_capacity": null
     }
   },
-  "schema": "gemmini.annotated_spike.target.v1",
+  "schema": "gemmini.annotated_spike.target",
   "target": {
     "hardware": {
       "accumulator_bytes": 4,

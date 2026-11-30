@@ -59,7 +59,7 @@ def export(legacy_bundle, destination):
     payloads["bridge.cpp"] = specialize_bridge(original)
     payloads["execute_service.hpp"] = (root / "execute_service.hpp").read_bytes()
     metadata = {
-        "schema": "gemmini.execute_service_export.v1",
+        "schema": "gemmini.execute_service_export",
         "legacy_bundle_manifest_sha256": receipt["manifest_sha256"],
         "legacy_bridge_sha256": hashlib.sha256(original).hexdigest(),
         "exporter_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),

@@ -1,7 +1,7 @@
 # Rocket IBuf retained parcel
 
 The optional `cpu.fetch_parcel_buffer` selection names
-`merlin.rocket_ibuf_retained_parcel.v1`, fetch_bytes4, parcel_bytes2,
+`merlin.rocket_ibuf_retained_parcel`, fetch_bytes4, parcel_bytes2,
 retained_parcels1 and decode_width1, plus exact source and selected RTL hashes.
 
 Selected IBuf.scala has `n = fetchWidth - 1`, `decodeWidth == 1`, and a register

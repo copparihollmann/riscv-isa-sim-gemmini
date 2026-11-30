@@ -3,7 +3,7 @@
 Enable `diagnostics.scoped_resources.enabled` in the pinned model. Optional
 `pairs` entries contain distinct explicit resource IDs `left`/`right`.
 The exact selected counter-PC scope is required. Output schema is
-`merlin.scoped_resource_activity.v1`; all aggregates refer to its half-open
+`merlin.scoped_resource_activity`; all aggregates refer to its half-open
 `[begin_cycle,end_cycle)` model-cycle window.
 
 This uses the Engine's existing Trace callback and leaves Engine layout, event

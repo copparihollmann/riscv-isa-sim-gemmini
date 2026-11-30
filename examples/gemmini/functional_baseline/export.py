@@ -53,7 +53,7 @@ def sha(path: Path) -> str:
 def export(spike: Path, library: Path, output: Path, profile: str = "stock_u250") -> None:
     output.mkdir(parents=True, exist_ok=False)
     manifest = {
-        "schema": "merlin.functional_spike_sources.v1",
+        "schema": "merlin.functional_spike_sources",
         "target_profile": profile,
         "sources": {},
         "package_files": {},

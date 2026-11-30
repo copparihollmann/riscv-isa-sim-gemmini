@@ -65,7 +65,7 @@ def source_identity():
         )
     encoded = json.dumps(members, sort_keys=True, separators=(",", ":")).encode()
     return {
-        "schema": "merlin.annotated_spike_sources.v1",
+        "schema": "merlin.annotated_spike_sources",
         "sha256": hashlib.sha256(encoded).hexdigest(),
         "members": members,
     }

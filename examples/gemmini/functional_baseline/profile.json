@@ -1,5 +1,5 @@
 {
-  "schema": "merlin.functional_spike_profile.v1",
+  "schema": "merlin.functional_spike_profile",
   "target_config": "FireSimGemminiRocketConfig",
   "platform": "xilinx_alveo_u250",
   "claim": "functional Gemmini software ABI only",

@@ -29,13 +29,13 @@ int main(int argc,char**argv){
   assert(shared.probe(0x80000000).hit && shared.probe(0x80000000).dirty);
   assert(!shared.probe(0x90000000).hit && !private_cache.probe(0x80000000).hit);
   auto denied=[&]{bool refused=false;try{spike_timing::tsi_elf_bootstrap(path,1024,64);}catch(const std::invalid_argument&){refused=true;}assert(refused);};
-  put(104,65537,8);save();denied(); // same-set conflict: no guessed replacement
-  const auto full=spike_timing::tsi_elf_bootstrap(path,1024,64,true);
+  put(104,65537,8);save(); // same-set lines are replayed, not refused
+  const auto full=spike_timing::tsi_elf_bootstrap(path,1024,64);
   assert(full.lines.size()==1025 && full.directory_reads.size()>8192);
   // More than the old million-event history ceiling; exact serialized
   // directory Get/Put sequence is streamed from a bounded run representation.
   put(88,0x80000000,8);put(96,0,8);put(104,16*1024*1024,8);save();
-  const auto large=spike_timing::tsi_elf_bootstrap(path,1024,64,true);
+  const auto large=spike_timing::tsi_elf_bootstrap(path,1024,64);
   assert(large.directory_reads.size()==2*1024*1024&&large.directory_reads.stored_runs()==1);
   assert(large.writes.size()==16384&&large.lines.size()==262144);
   std::uint64_t index=0;

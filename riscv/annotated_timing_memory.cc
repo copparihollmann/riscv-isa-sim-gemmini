@@ -67,7 +67,7 @@ MemorySystem::MemorySystem(const Model &model, merlin_timing::Engine &engine,
         throw std::invalid_argument("cache allocation policy is unsupported");
       std::optional<merlin_timing::ReadSteppedLfsrSpec> replacement;
       if(const auto r=entry.second.get_child_optional("replacement")) {
-        if(r->size()!=6 || r->get<std::string>("schema")!="merlin.read_stepped_lfsr_replacement.v1" ||
+        if(r->size()!=6 || r->get<std::string>("schema")!="merlin.read_stepped_lfsr_replacement" ||
            !is_digest(r->get<std::string>("source_receipt_sha256")))
           throw std::invalid_argument("cache replacement needs exact source-reviewed law");
         replacement=merlin_timing::ReadSteppedLfsrSpec{r->get<unsigned>("width"),r->get<unsigned>("selection_bits"),
@@ -90,7 +90,7 @@ MemorySystem::MemorySystem(const Model &model, merlin_timing::Engine &engine,
         };
         const auto found = resource ? std::find_if(model.resources.begin(), model.resources.end(),
             [&](const auto &spec) { return spec.id == *resource && spec.capacity == 1; }) : model.resources.end();
-        if (service->get<std::string>("schema") != "merlin.private_cache_probe_service.v1" ||
+        if (service->get<std::string>("schema") != "merlin.private_cache_probe_service" ||
             !resource || found == model.resources.end() || beat > line || line % beat)
           throw std::invalid_argument("unsupported serialized private cache probe service");
         probe_service_.emplace(entry.first, ProbeService{*resource, beat,
@@ -101,7 +101,7 @@ MemorySystem::MemorySystem(const Model &model, merlin_timing::Engine &engine,
           // no-backpressure response pipeline. Public physical observations may
           // calibrate this pipeline; it is not a per-dirty/clean price.
           if (response->size()!=4 ||
-              response->get<std::string>("schema")!="merlin.provisional_probe_write_response.v1" ||
+              response->get<std::string>("schema")!="merlin.provisional_probe_write_response" ||
               response->get<std::string>("scope")!="offset_zero_wormhole_no_backpressure" ||
               response->get<std::uint64_t>("block_bytes")!=line)
             throw std::invalid_argument("unsupported private probe write response");
@@ -118,7 +118,7 @@ MemorySystem::MemorySystem(const Model &model, merlin_timing::Engine &engine,
       if (const auto service = entry.second.get_child_optional("byte_service")) {
         const auto price = model.parameter("memory." + entry.first + ".per_byte_cycles");
         const auto resource = model.resource(service->get<std::string>("resource"));
-        if (service->get<std::string>("schema") != "merlin.cache_boundary_byte_service.v1" ||
+        if (service->get<std::string>("schema") != "merlin.cache_boundary_byte_service" ||
             !price || *price <= 0 || !resource)
           throw std::invalid_argument("unsupported cache boundary byte service");
         feature_("modeled.cache." + entry.first + ".boundary_bytes", 0);
@@ -144,7 +144,7 @@ MemorySystem::MemorySystem(const Model &model, merlin_timing::Engine &engine,
   if(const auto cache_roles=model.document.get_child_optional("memory.caches"))for(const auto&entry:*cache_roles){
     if(const auto role=entry.second.get_child_optional("coherence_role")){
       const auto kind=role->get<std::string>("kind");
-      if(role->size()!=3||role->get<std::string>("schema")!="merlin.private_cache_coherence_role.v1"||
+      if(role->size()!=3||role->get<std::string>("schema")!="merlin.private_cache_coherence_role"||
          !is_digest(role->get<std::string>("source_receipt_sha256"))||
          (kind!="probe_client"&&kind!="get_hint_noncoherent"))
         throw std::invalid_argument("private coherence role requires exact source topology");
@@ -164,7 +164,7 @@ MemorySystem::MemorySystem(const Model &model, merlin_timing::Engine &engine,
   if(const auto selected=model.document.get_child_optional("memory.device_read_pipeline")) {
     const auto &r=*selected;const auto cache=r.get<std::string>("cache");
     const auto found=paths_.find("device");
-    if(r.size()!=8 || r.get<std::string>("schema")!="merlin.source_device_read_pipeline.v1" ||
+    if(r.size()!=8 || r.get<std::string>("schema")!="merlin.source_device_read_pipeline" ||
        r.get<unsigned>("enabled")!=1 || !is_digest(r.get<std::string>("source_receipt_sha256")) ||
        found==paths_.end() || found->second!=std::vector<std::string>{cache} ||
        model.document.get_child_optional("memory.caches."+cache+".byte_service"))
@@ -180,7 +180,7 @@ MemorySystem::MemorySystem(const Model &model, merlin_timing::Engine &engine,
   }
   if(const auto selected=model.document.get_child_optional("memory.device_write_request_pipeline")) {
     const auto&r=*selected;const auto cache=r.get<std::string>("cache");const auto found=paths_.find("device");
-    if((r.size()!=7&&r.size()!=8)||r.get<std::string>("schema")!="merlin.source_device_write_request_pipeline.v1"||
+    if((r.size()!=7&&r.size()!=8)||r.get<std::string>("schema")!="merlin.source_device_write_request_pipeline"||
        r.get<unsigned>("enabled")!=1||!is_digest(r.get<std::string>("source_receipt_sha256"))||
        found==paths_.end()||found->second!=std::vector<std::string>{cache}||
        model.document.get_child_optional("memory.caches."+cache+".byte_service"))
@@ -190,7 +190,7 @@ MemorySystem::MemorySystem(const Model &model, merlin_timing::Engine &engine,
       throw std::invalid_argument("typed write request must replace selected scalar Directory/MSHR components");
     device_write_request_pipeline_=DeviceReadPipeline{cache,scalar,directory+plan};
     if(const auto probe=r.get_child_optional("single_private_probe")){
-      if(probe->size()!=8||probe->get<std::string>("schema")!="merlin.selected_probe_sinkc_handoff.v1"||
+      if(probe->size()!=8||probe->get<std::string>("schema")!="merlin.selected_probe_sinkc_handoff"||
          probe->get<unsigned>("line_bytes")!=64||probe->get<unsigned>("beat_bytes")!=16||
          probe->get<unsigned>("sinkc_queue_stages")!=1||probe->get<unsigned>("mshr_response_register_stages")!=1||
          probe->get<unsigned>("banked_store_banks")!=8||probe->get<unsigned>("banked_store_write_bytes")!=8||
@@ -202,7 +202,7 @@ MemorySystem::MemorySystem(const Model &model, merlin_timing::Engine &engine,
   }
   if(const auto selected=model.document.get_child_optional("memory.device_write_miss_pipeline")){
     const auto&r=*selected;
-    if((r.size()<7||r.size()>9)||r.get<std::string>("schema")!="merlin.selected_cold_write_miss.v1"||
+    if((r.size()<7||r.size()>9)||r.get<std::string>("schema")!="merlin.selected_cold_write_miss"||
        r.get<unsigned>("enabled")!=1||!device_write_request_pipeline_||
        r.get<std::string>("cache")!=device_write_request_pipeline_->cache||
        r.get<unsigned>("line_bytes")!=64||r.get<unsigned>("outer_beat_bytes")!=8||
@@ -211,7 +211,7 @@ MemorySystem::MemorySystem(const Model &model, merlin_timing::Engine &engine,
       throw std::invalid_argument("cold writes require exact selected SourceA/Cork/SinkD/10-demand-MSHR law");
     typed_cold_write_selected_=true;
     if(const auto dirty=r.get_child_optional("dirty_victim")){
-      if(dirty->size()!=7||dirty->get<std::string>("schema")!="merlin.selected_sourcec_dirty_writeback.v1"||
+      if(dirty->size()!=7||dirty->get<std::string>("schema")!="merlin.selected_sourcec_dirty_writeback"||
          dirty->get<unsigned>("sourcec_read_pipeline_stages")!=2||dirty->get<unsigned>("sourcec_queue_entries")!=12||
          dirty->get<unsigned>("line_beats")!=8||dirty->get<unsigned>("outer_beat_bytes")!=8||
          dirty->get<std::string>("banked_store_priority")!="sinkc_sourcec_sinkd_sourcedw_sourcedr"||
@@ -221,7 +221,7 @@ MemorySystem::MemorySystem(const Model &model, merlin_timing::Engine &engine,
     }
     if(const auto v=r.get_child_optional("private_victim")){
       const auto name=v->get<std::string>("private_cache");
-      if(v->size()!=9||v->get<std::string>("schema")!="merlin.selected_private_victim_probe.v1"||
+      if(v->size()!=9||v->get<std::string>("schema")!="merlin.selected_private_victim_probe"||
          !is_digest(v->get<std::string>("source_receipt_sha256"))||v->get<unsigned>("clients")!=1||
          v->get<unsigned>("line_bytes")!=64||v->get<unsigned>("inner_c_entries")!=2||
          v->get<unsigned>("sinkc_entries")!=1||v->get<unsigned>("postgrant_guard")!=8||
@@ -238,7 +238,7 @@ MemorySystem::MemorySystem(const Model &model, merlin_timing::Engine &engine,
   }
   if(const auto selected=model.document.get_child_optional("memory.source_read_allocations")){
     const auto&r=*selected;
-    if(!device_write_request_pipeline_||!typed_private_victim_selected_||r.size()!=7||r.get<std::string>("schema")!="merlin.selected_source_read_allocations.v1"||
+    if(!device_write_request_pipeline_||!typed_private_victim_selected_||r.size()!=7||r.get<std::string>("schema")!="merlin.selected_source_read_allocations"||
        r.get<unsigned>("enabled")!=1||r.get<std::string>("cache")!=device_write_request_pipeline_->cache||
        r.get<unsigned>("directory_stages")!=1||r.get<unsigned>("mshr_plan_stages")!=1||r.get<unsigned>("source_d_stages")!=2||
        !is_digest(r.get<std::string>("source_receipt_sha256"))||!typed_private_victim_selected_)
@@ -248,7 +248,7 @@ MemorySystem::MemorySystem(const Model &model, merlin_timing::Engine &engine,
   if (const auto selected = model.document.get_child_optional("memory.fetch_refill_timeline")) {
     const auto &r=*selected;
     const auto found=paths_.find("cpu_fetch");
-    if (r.size()!=8 || r.get<std::string>("schema")!="merlin.provisional_fetch_refill.v1" ||
+    if (r.size()!=8 || r.get<std::string>("schema")!="merlin.provisional_fetch_refill" ||
         r.get<std::string>("assumptions")!="demand_only_immediate_replay_no_backpressure" ||
         found==paths_.end() || found->second.size()!=2)
       throw std::invalid_argument("unsupported provisional fetch refill selection");
@@ -285,39 +285,29 @@ void MemorySystem::bootstrap_primary_elf(const std::string &elf) {
   const auto selected=model_.document.get_child_optional("memory.initial_state");
   if(!selected)return;
   const auto &s=*selected;
-  const bool source_directory=s.get<std::string>("schema")=="merlin.tsi_elf_cache_bootstrap.v2";
-  if(s.size()!=(source_directory?8:7) ||
-      (!source_directory && s.get<std::string>("schema")!="merlin.tsi_elf_cache_bootstrap.v1") ||
+  if(s.size()!=8 || s.get<std::string>("schema")!="merlin.tsi_elf_cache_bootstrap" ||
       s.get<std::string>("loader")!="elf64_le_riscv_exec_pt_load" ||
       s.get<std::string>("cache")!="l2" || s.get<unsigned>("chunk_align")!=4 ||
       s.get<unsigned>("chunk_max_size")!=1024 ||
-      s.get<std::string>("replacement_scope")!=(source_directory?"serialized_tsi64_directory_reads":"one_loaded_line_per_set") ||
+      s.get<std::string>("replacement_scope")!="serialized_tsi64_directory_reads" ||
       !is_digest(s.get<std::string>("source_receipt_sha256")) || !caches_.count("l2"))
     throw std::invalid_argument("unsupported source-reviewed loader cache bootstrap");
   const auto replacement=model_.document.get_child_optional("memory.caches.l2.replacement");
-  if(source_directory) {
-    if(!replacement || replacement->get<unsigned>("width")!=16 || replacement->get<unsigned>("selection_bits")!=10 ||
-       replacement->get<std::uint64_t>("feedback_mask")!=0xb400 || replacement->get<std::uint64_t>("seed")!=1 ||
-       !is_digest(s.get<std::string>("directory_read_contract_sha256")))
-      throw std::invalid_argument("TSI directory replay requires selected read-stepped16-bit replacement and ingress contract");
-  } else if(replacement)throw std::invalid_argument("line-set bootstrap cannot substitute for directory event replay");
+  if(!replacement || replacement->get<unsigned>("width")!=16 || replacement->get<unsigned>("selection_bits")!=10 ||
+     replacement->get<std::uint64_t>("feedback_mask")!=0xb400 || replacement->get<std::uint64_t>("seed")!=1 ||
+     !is_digest(s.get<std::string>("directory_read_contract_sha256")))
+    throw std::invalid_argument("TSI directory replay requires selected read-stepped16-bit replacement and ingress contract");
   try {
-    const auto plan=tsi_elf_bootstrap(elf,model_.document.get<std::uint64_t>("memory.caches.l2.sets"),lines_.at("l2"),source_directory);
+    const auto plan=tsi_elf_bootstrap(elf,model_.document.get<std::uint64_t>("memory.caches.l2.sets"),lines_.at("l2"));
     // Selected loader writes complete before primary-program observation. No guest issue,
     // resource reservation or private-cache fill is synthesized here.
-    if(source_directory) {
-      for(const auto &event:plan.directory_reads){
-        const auto result=caches_.at("l2")->access(event.address,event.write);
-        if(!result.hit)++cache_generations_.at("l2").at(result.slot);
-      }
-    } else for(const auto line:plan.lines){
-      const auto result=caches_.at("l2")->access(line*lines_.at("l2"),true);
-      if(result.hit || result.evicted_line)throw std::logic_error("loader bootstrap unexpected replacement");
-      ++cache_generations_.at("l2").at(result.slot);
+    for(const auto &event:plan.directory_reads){
+      const auto result=caches_.at("l2")->access(event.address,event.write);
+      if(!result.hit)++cache_generations_.at("l2").at(result.slot);
     }
     const auto replacement_state=caches_.at("l2")->replacement_state();
-    bootstrap_report_="{\"status\":\"applied\",\"execution_domain\":\"selected_gsim_tsi_no_loadmem\",\"scope\":\"before_guest_timing\",\"replacement_scope\":"+json_string(s.get<std::string>("replacement_scope"))+",\"source_receipt_sha256\":"+json_string(s.get<std::string>("source_receipt_sha256"))+",\"lines\":"+std::to_string(plan.lines.size())+",\"write_chunks\":"+std::to_string(plan.writes.size())+",\"written_bytes\":"+std::to_string(plan.bytes)+",\"resident_lines\":"+std::to_string(caches_.at("l2")->report().entries)+",\"directory_reads\":"+std::to_string(source_directory?plan.directory_reads.size():0)+",\"replacement_state\":"+(replacement_state?std::to_string(*replacement_state):"null")+"}";
-    feature_("modeled.loader_bootstrap.directory_reads",source_directory?plan.directory_reads.size():0);
+    bootstrap_report_="{\"status\":\"applied\",\"execution_domain\":\"selected_gsim_tsi_no_loadmem\",\"scope\":\"before_guest_timing\",\"replacement_scope\":"+json_string(s.get<std::string>("replacement_scope"))+",\"source_receipt_sha256\":"+json_string(s.get<std::string>("source_receipt_sha256"))+",\"lines\":"+std::to_string(plan.lines.size())+",\"write_chunks\":"+std::to_string(plan.writes.size())+",\"written_bytes\":"+std::to_string(plan.bytes)+",\"resident_lines\":"+std::to_string(caches_.at("l2")->report().entries)+",\"directory_reads\":"+std::to_string(plan.directory_reads.size())+",\"replacement_state\":"+(replacement_state?std::to_string(*replacement_state):"null")+"}";
+    feature_("modeled.loader_bootstrap.directory_reads",plan.directory_reads.size());
     feature_("modeled.loader_bootstrap.stored_directory_runs",plan.directory_reads.stored_runs());
     feature_("modeled.loader_bootstrap.applied",1);
     feature_("modeled.loader_bootstrap.lines",plan.lines.size());

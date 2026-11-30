@@ -24,32 +24,32 @@ def main():
     model['memory']['paths'].update(cpu_data=['l1d','l2'], cpu_fetch=['l1i','l2'], device=['l2'])
     if args.coherence_roles:
         for name,kind in [('l1i','get_hint_noncoherent'),('l1d','probe_client')]:
-            model['memory']['caches'][name]['coherence_role']=dict(schema='merlin.private_cache_coherence_role.v1',kind=kind,source_receipt_sha256='0'*64)
+            model['memory']['caches'][name]['coherence_role']=dict(schema='merlin.private_cache_coherence_role',kind=kind,source_receipt_sha256='0'*64)
     model['parameters'].update({'memory.l2.hit_cycles':1, 'memory.l2.miss_cycles':1})
     model['resources'].append(dict(id=3,name='memory.l1d.probe',capacity=1,queue_capacity=2))
-    model['memory']['caches']['l1d']['coherence_probe_service']=dict(schema='merlin.private_cache_probe_service.v1',resource='memory.l1d.probe',beat_bytes=16,lookup_cycles=2,dirty_enter_cycles=1,data_pipeline_cycles=2,metadata_cycles=1)
+    model['memory']['caches']['l1d']['coherence_probe_service']=dict(schema='merlin.private_cache_probe_service',resource='memory.l1d.probe',beat_bytes=16,lookup_cycles=2,dirty_enter_cycles=1,data_pipeline_cycles=2,metadata_cycles=1)
     model['memory']['device_write_request_pipeline'] = dict(
-        schema='merlin.source_device_write_request_pipeline.v1', enabled=1, cache='l2',
+        schema='merlin.source_device_write_request_pipeline', enabled=1, cache='l2',
         directory_stages=1, mshr_plan_stages=1, scalar_lookup_cycles=1, source_receipt_sha256='0'*64)
-    model['memory']['device_write_request_pipeline']['single_private_probe']=dict(schema='merlin.selected_probe_sinkc_handoff.v1',line_bytes=64,beat_bytes=16,sinkc_queue_stages=1,mshr_response_register_stages=1,banked_store_banks=8,banked_store_write_bytes=8,source_receipt_sha256='0'*64)
+    model['memory']['device_write_request_pipeline']['single_private_probe']=dict(schema='merlin.selected_probe_sinkc_handoff',line_bytes=64,beat_bytes=16,sinkc_queue_stages=1,mshr_response_register_stages=1,banked_store_banks=8,banked_store_write_bytes=8,source_receipt_sha256='0'*64)
     if args.cold:
-        model['memory']['device_write_miss_pipeline']=dict(schema='merlin.selected_cold_write_miss.v1',enabled=1,cache='l2',line_bytes=64,outer_beat_bytes=8,demand_mshrs=10,source_receipt_sha256='0'*64)
+        model['memory']['device_write_miss_pipeline']=dict(schema='merlin.selected_cold_write_miss',enabled=1,cache='l2',line_bytes=64,outer_beat_bytes=8,demand_mshrs=10,source_receipt_sha256='0'*64)
         if args.dirty:
-            model['memory']['device_write_miss_pipeline']['dirty_victim']=dict(schema='merlin.selected_sourcec_dirty_writeback.v1',sourcec_read_pipeline_stages=2,sourcec_queue_entries=12,line_beats=8,outer_beat_bytes=8,banked_store_priority='sinkc_sourcec_sinkd_sourcedw_sourcedr',source_receipt_sha256='0'*64)
+            model['memory']['device_write_miss_pipeline']['dirty_victim']=dict(schema='merlin.selected_sourcec_dirty_writeback',sourcec_read_pipeline_stages=2,sourcec_queue_entries=12,line_beats=8,outer_beat_bytes=8,banked_store_priority='sinkc_sourcec_sinkd_sourcedw_sourcedr',source_receipt_sha256='0'*64)
     if args.victim:
-        model['memory']['device_write_miss_pipeline']['private_victim']=dict(schema='merlin.selected_private_victim_probe.v1',private_cache='l1d',clients=1,line_bytes=64,inner_c_entries=2,sinkc_entries=1,postgrant_guard=8,cpu_readiness='accepted_completion_upper_bound',source_receipt_sha256='0'*64)
+        model['memory']['device_write_miss_pipeline']['private_victim']=dict(schema='merlin.selected_private_victim_probe',private_cache='l1d',clients=1,line_bytes=64,inner_c_entries=2,sinkc_entries=1,postgrant_guard=8,cpu_readiness='accepted_completion_upper_bound',source_receipt_sha256='0'*64)
     if args.source_read:
         model['parameters']['memory.dram_per_byte_cycles']=0.0625 # synthetic <=8-beat byte-service floor
         # Exercise the formerly overlapping legacy I$ refill approximation:
         # V7 must own the actual lower lookup instead of subtracting a price
         # that this legacy route suppressed on I$miss/LLChit.
         model['memory']['fetch_refill_timeline']=dict(
-            schema='merlin.provisional_fetch_refill.v1',
+            schema='merlin.provisional_fetch_refill',
             assumptions='demand_only_immediate_replay_no_backpressure',
             beat_bytes=16,beat_interval_cycles=1,first_response_cycles=6,
             line_visible_after_last_cycles=1,lookup_response_cycles=2,
             request_accept_cycles=2)
-        model['memory']['source_read_allocations']=dict(schema='merlin.selected_source_read_allocations.v1',enabled=1,cache='l2',directory_stages=1,mshr_plan_stages=1,source_d_stages=2,source_receipt_sha256='0'*64)
+        model['memory']['source_read_allocations']=dict(schema='merlin.selected_source_read_allocations',enabled=1,cache='l2',directory_stages=1,mshr_plan_stages=1,source_d_stages=2,source_receipt_sha256='0'*64)
     if args.masked_packets: model.setdefault('target',{}).setdefault('scheduling',{})['source_masked_packet_readout']=1
     path = build/'model.json'; path.write_text(json.dumps(model))
     flags = ['g++','-std=c++20','-O1','-g0','-I'+str(ROOT/'timing'),'-I'+str(ROOT/'timing/core/include')]
