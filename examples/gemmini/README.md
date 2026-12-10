@@ -66,12 +66,35 @@ timing equivalence. Neither profile has qualified timing prices.
 
 ## Calibrated model
 
-`make_model.py` derives the calibrated model from the `phase1-public` profile;
-build the install with its output as `--base-model`:
+The Gemmini cycle-approximate experiments used the
+[`phase1-public` timing model](timing/models/phase1-public/model.json).
+Build the annotated simulator with that model from the root of this checkout.
+Set `MERLIN_TIMING_SRC` to `packages/merlin-timing/src` in Merlin at
+`a3fb7905d8610a094711f4b21e3a1b3a147e671e`. Set the build and install directories
+outside this source tree.
 
 ```sh
-python3 examples/gemmini/make_model.py /path/to/phase1-public/model.json \
-  /path/to/model-calibrated.json request=10
+python3 examples/gemmini/build.py \
+  --build-dir "$BUILD_DIR" --install-dir "$INSTALL_DIR" \
+  --merlin-timing "$MERLIN_TIMING_SRC" \
+  --base-model examples/gemmini/timing/models/phase1-public/model.json
+```
+
+The builder binds `model.json` to the local timing engine and libraries. Set
+`MERLIN_EXT_SPIKE_TIMING` to the install directory and select
+`merlin oot run --fidelity cycle-approx` in Merlin. The runtime constructs
+timing dependencies from the instructions and Gemmini commands executed by
+each ELF, then estimates cycles between the harness's two counter reads.
+See the [model provenance and replay instructions](timing/models/phase1-public/README.md).
+
+To rebuild the calibration from its [original input](timing/models/phase1-public/base.json),
+run this command after creating `BUILD_DIR`. Pass the resulting JSON to
+`build.py --base-model` in place of the checked-in `model.json`.
+
+```sh
+python3 examples/gemmini/make_model.py \
+  examples/gemmini/timing/models/phase1-public/base.json \
+  "$BUILD_DIR/model-calibrated.json" request=10
 ```
 
 Each selection follows a named RTL or harness source:

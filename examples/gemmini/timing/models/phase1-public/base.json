@@ -1,0 +1,890 @@
+{
+  "cpu": {
+    "bitmanip_alu_service": {
+      "alu_source_sha256": "7a888d89e89be396b7baa15ea275489d46977378345656fc46c45ea3374b9370",
+      "decode_source_sha256": "8b3aa8c3a1a1b3bec5773e1552c79900f00968ea001a5615d7406f5fbaed9d8c",
+      "execute_to_memory_stages": 1,
+      "initiation_interval": 1,
+      "pipeline_source_sha256": "2f88a01afa8da2a4dd9706e19a1707aeac4f1edbfc0d3659e8252de76b5ce243",
+      "rtl_sha256": "6748b9756799c086a6fb06e6d80b4b052f2771f9eb1858c172e14dcf441ba149",
+      "schema": "merlin.rocket_bitmanip_alu_service",
+      "selected_isa_sha256": "eff9f4bfd7017616f0989e8580751002b69d9ec2fa23775e29733d21fc15f4ec",
+      "xlen": 64,
+      "zba": true,
+      "zbb": true,
+      "zbs": true
+    },
+    "fetch_parcel_buffer": {
+      "decode_width": 1,
+      "fetch_bytes": 4,
+      "parcel_bytes": 2,
+      "retained_parcels": 1,
+      "rtl_sha256": "6748b9756799c086a6fb06e6d80b4b052f2771f9eb1858c172e14dcf441ba149",
+      "schema": "merlin.rocket_ibuf_retained_parcel",
+      "source_sha256": "63f5dfcd41565ec2711caa40c56286d3f1f3c1b2288e55723a31609d52721de6"
+    },
+    "fp_operand_timing": {
+      "schema": "merlin.rocket_divsqrt_operand_timing"
+    },
+    "fpu_pipeline_facts": {
+      "fma_d_stages": 4,
+      "fma_s_stages": 3,
+      "fp_to_fp_stages": 2,
+      "fp_to_int_stages": 1,
+      "int_to_fp_stages": 2,
+      "significand_d_bits": 53,
+      "significand_s_bits": 24
+    },
+    "instruction_miss_service": {
+      "beat_bytes": 16,
+      "frontend_source_sha256": "d0a10809d2bf87a58ef35a54f7c2d8969af9381d0bf8cae8ebbb93d62d846a9a",
+      "icache_source_sha256": "1dd3bb8a11eed246f400788c4daf894ef4af1ade5c5d7230238f00f3511a6da7",
+      "line_bytes": 64,
+      "line_valid_stages": 1,
+      "lookup_stages": 2,
+      "queue_flow": 0,
+      "queue_pipe": 0,
+      "replay_lookup_stages": 2,
+      "rtl_sha256": "6748b9756799c086a6fb06e6d80b4b052f2771f9eb1858c172e14dcf441ba149",
+      "schema": "merlin.rocket_demand_icache_controller",
+      "scope": "one_demand_no_itim_always_ready_refill",
+      "tile_a_queue_entries": 2,
+      "tile_a_queue_stages": 1,
+      "tile_d_queue_entries": 2,
+      "tile_d_queue_stages": 1
+    },
+    "integer_divider_service": {
+      "div_unroll": 1,
+      "early_out": true,
+      "early_out_granularity": 1,
+      "response_ready": "assumed_immediate",
+      "rtl_sha256": "6748b9756799c086a6fb06e6d80b4b052f2771f9eb1858c172e14dcf441ba149",
+      "schema": "merlin.rocket_integer_divider_operand_service",
+      "source_sha256": "6a12af5508adc292c77b58cb31697c93c49e65c937590441c83b8e4cb825851a",
+      "xlen": 64
+    },
+    "isa": "rv64imafdcb_zicsr_zifencei_zihpm_zfh_zba_zbb_zbs_zicntr"
+  },
+  "cpu_execution_resources": {
+    "cpu.bitmanip": "cpu.integer_alu",
+    "cpu.branch": "cpu.integer_alu",
+    "cpu.csr": "cpu.control",
+    "cpu.custom": "cpu.rocc_dispatch",
+    "cpu.divide": "cpu.muldiv",
+    "cpu.fence": "cpu.control",
+    "cpu.fp_add": "cpu.fpu_conservative_serial",
+    "cpu.fp_classify": "cpu.fpu_conservative_serial",
+    "cpu.fp_compare": "cpu.fpu_conservative_serial",
+    "cpu.fp_convert": "cpu.fpu_conservative_serial",
+    "cpu.fp_divide": "cpu.fpu_conservative_serial",
+    "cpu.fp_fma": "cpu.fpu_conservative_serial",
+    "cpu.fp_load": "cpu.integer_alu",
+    "cpu.fp_minmax": "cpu.fpu_conservative_serial",
+    "cpu.fp_move_from_int": "cpu.fpu_conservative_serial",
+    "cpu.fp_move_to_int": "cpu.fpu_conservative_serial",
+    "cpu.fp_multiply": "cpu.fpu_conservative_serial",
+    "cpu.fp_sign": "cpu.fpu_conservative_serial",
+    "cpu.fp_sqrt": "cpu.fpu_conservative_serial",
+    "cpu.fp_store": "cpu.integer_alu",
+    "cpu.fp_subtract": "cpu.fpu_conservative_serial",
+    "cpu.fp_to_int": "cpu.fpu_conservative_serial",
+    "cpu.int_to_fp": "cpu.fpu_conservative_serial",
+    "cpu.integer": "cpu.integer_alu",
+    "cpu.load": "cpu.integer_alu",
+    "cpu.multiply": "cpu.muldiv",
+    "cpu.store": "cpu.integer_alu"
+  },
+  "diagnostics": {
+    "posted_source_timeline": {
+      "completion_token_budget": 33554432,
+      "dispatch_budget": 64000000,
+      "enabled": true,
+      "pending_memory_visibility": 1
+    },
+    "scoped_resources": {
+      "enabled": true,
+      "pairs": [
+        {
+          "left": 6,
+          "right": 7
+        },
+        {
+          "left": 7,
+          "right": 8
+        },
+        {
+          "left": 6,
+          "right": 8
+        }
+      ]
+    },
+    "source_actor_activity": {
+      "enabled": true,
+      "max_pending": 65536
+    },
+    "stop_after_selected_scope": {
+      "enabled": true
+    }
+  },
+  "domain": {
+    "device_sha256": "12a1a0b45fe7767f03f1b277349b7600c7c68243f7161aba52242df1921721e0",
+    "feature_engine_sha256": "45c57c42c620ca2c3c1f73961474045efc49dc71d6634f6094b7f04d0a1336ff",
+    "feature_schema_sha256": "6e5f95729a8a794474bce584be73ec86589aa7f80203ed0a85364b6a02b2cca8",
+    "label_engine": "gsim",
+    "label_engine_sha256": "76ddbfdc5b3beadef6b6b37768a08522122327057b92d71d3539a9529e4ea651",
+    "memory_regime_sha256": "ca14c17022cd298ef7f516cae39c4418558fddc2ba97090f9dca41c11199a73a",
+    "scope_sha256": "82dae761bda30488a6760c9ae51764069a6ed9e60544661e90f883477d273525"
+  },
+  "libraries": [
+    "b7fd1f7dfb693b82fac34e122789295e640646f45d7aefbc05d03f4c9df7b14a",
+    "05b9c0fc5891068da6cc5296b47a115d38b3998848300f5156a2ab597dbbf9bf"
+  ],
+  "memory": {
+    "caches": {
+      "l1d": {
+        "coherence_probe_service": {
+          "beat_bytes": 16,
+          "data_pipeline_cycles": 2,
+          "dirty_enter_cycles": 1,
+          "lookup_cycles": 2,
+          "metadata_cycles": 1,
+          "resource": "memory.l1d.probe",
+          "schema": "merlin.private_cache_probe_service"
+        },
+        "coherence_role": {
+          "kind": "probe_client",
+          "schema": "merlin.private_cache_coherence_role",
+          "source_receipt_sha256": "1073b82caf7e26311f1146e7807be4816780b98cc43c099b6f5b4e30ebd95761"
+        },
+        "line_bytes": 64,
+        "policy": "write_back_write_allocate",
+        "sets": 64,
+        "ways": 8
+      },
+      "l1i": {
+        "coherence_role": {
+          "kind": "get_hint_noncoherent",
+          "schema": "merlin.private_cache_coherence_role",
+          "source_receipt_sha256": "1073b82caf7e26311f1146e7807be4816780b98cc43c099b6f5b4e30ebd95761"
+        },
+        "line_bytes": 64,
+        "policy": "write_back_write_allocate",
+        "sets": 64,
+        "ways": 8
+      },
+      "l2": {
+        "line_bytes": 64,
+        "policy": "write_back_write_allocate",
+        "replacement": {
+          "feedback_mask": 46080,
+          "schema": "merlin.read_stepped_lfsr_replacement",
+          "seed": 1,
+          "selection_bits": 10,
+          "source_receipt_sha256": "40de544e96c587e83cb1a9a55996383d9a680c89164d8f818c0fae60164f0a98",
+          "width": 16
+        },
+        "sets": 1024,
+        "ways": 8
+      }
+    },
+    "coherence_granule": 64,
+    "coherence_policy": "writeback_invalidate",
+    "device_read_pipeline": {
+      "cache": "l2",
+      "directory_stages": 1,
+      "enabled": 1,
+      "mshr_plan_stages": 1,
+      "scalar_lookup_cycles": 1,
+      "schema": "merlin.source_device_read_pipeline",
+      "source_d_stages": 2,
+      "source_receipt_sha256": "272c70a436466792ac3c5059e530dac2ecac57d8d0067483bbc36625d7fd85dd"
+    },
+    "device_write_miss_pipeline": {
+      "cache": "l2",
+      "demand_mshrs": 10,
+      "dirty_victim": {
+        "banked_store_priority": "sinkc_sourcec_sinkd_sourcedw_sourcedr",
+        "line_beats": 8,
+        "outer_beat_bytes": 8,
+        "schema": "merlin.selected_sourcec_dirty_writeback",
+        "source_receipt_sha256": "38da7d2a12d4b4e0a094c2ff7d2456a22927a4b18534c773022cb4cb9af3989b",
+        "sourcec_queue_entries": 12,
+        "sourcec_read_pipeline_stages": 2
+      },
+      "enabled": 1,
+      "line_bytes": 64,
+      "outer_beat_bytes": 8,
+      "private_victim": {
+        "clients": 1,
+        "cpu_readiness": "accepted_completion_upper_bound",
+        "inner_c_entries": 2,
+        "line_bytes": 64,
+        "postgrant_guard": 8,
+        "private_cache": "l1d",
+        "schema": "merlin.selected_private_victim_probe",
+        "sinkc_entries": 1,
+        "source_receipt_sha256": "38da7d2a12d4b4e0a094c2ff7d2456a22927a4b18534c773022cb4cb9af3989b"
+      },
+      "schema": "merlin.selected_cold_write_miss",
+      "source_receipt_sha256": "38da7d2a12d4b4e0a094c2ff7d2456a22927a4b18534c773022cb4cb9af3989b"
+    },
+    "device_write_request_pipeline": {
+      "cache": "l2",
+      "directory_stages": 1,
+      "enabled": 1,
+      "mshr_plan_stages": 1,
+      "scalar_lookup_cycles": 1,
+      "schema": "merlin.source_device_write_request_pipeline",
+      "single_private_probe": {
+        "banked_store_banks": 8,
+        "banked_store_write_bytes": 8,
+        "beat_bytes": 16,
+        "line_bytes": 64,
+        "mshr_response_register_stages": 1,
+        "schema": "merlin.selected_probe_sinkc_handoff",
+        "sinkc_queue_stages": 1,
+        "source_receipt_sha256": "1a660f9f7f0d63d89529aa23f58db97b69cc2fdbe2c658ed6795625dc5bebba5"
+      },
+      "source_receipt_sha256": "1a660f9f7f0d63d89529aa23f58db97b69cc2fdbe2c658ed6795625dc5bebba5"
+    },
+    "initial_state": {
+      "cache": "l2",
+      "chunk_align": 4,
+      "chunk_max_size": 1024,
+      "directory_read_contract_sha256": "40de544e96c587e83cb1a9a55996383d9a680c89164d8f818c0fae60164f0a98",
+      "loader": "elf64_le_riscv_exec_pt_load",
+      "replacement_scope": "serialized_tsi64_directory_reads",
+      "schema": "merlin.tsi_elf_cache_bootstrap",
+      "source_receipt_sha256": "2faa92372caeac06a9aa2595896134d8b896a3563db692294c8bc216a5e697a6"
+    },
+    "paths": {
+      "cpu_data": [
+        "l1d",
+        "l2"
+      ],
+      "cpu_fetch": [
+        "l1i",
+        "l2"
+      ],
+      "device": [
+        "l2"
+      ]
+    },
+    "source_read_allocations": {
+      "cache": "l2",
+      "directory_stages": 1,
+      "enabled": 1,
+      "mshr_plan_stages": 1,
+      "schema": "merlin.selected_source_read_allocations",
+      "source_d_stages": 2,
+      "source_receipt_sha256": "38da7d2a12d4b4e0a094c2ff7d2456a22927a4b18534c773022cb4cb9af3989b"
+    },
+    "transaction_accounting": "coherence_request_separate"
+  },
+  "parameters": {
+    "cpu.branch.latency_cycles": 1,
+    "cpu.branch.not_taken_penalty_cycles": 0,
+    "cpu.branch.occupancy_cycles": 1,
+    "cpu.branch.taken_penalty_cycles": 0.0,
+    "cpu.csr.latency_cycles": 1,
+    "cpu.csr.occupancy_cycles": 1,
+    "cpu.custom.latency_cycles": 1,
+    "cpu.custom.occupancy_cycles": 1,
+    "cpu.fence.latency_cycles": 1,
+    "cpu.fence.occupancy_cycles": 1,
+    "cpu.fp_add.f32.latency_cycles": 5,
+    "cpu.fp_add.f32.occupancy_cycles": 5,
+    "cpu.fp_add.f64.latency_cycles": 6,
+    "cpu.fp_add.f64.occupancy_cycles": 6,
+    "cpu.fp_classify.f32.latency_cycles": 3,
+    "cpu.fp_classify.f32.occupancy_cycles": 3,
+    "cpu.fp_classify.f64.latency_cycles": 3,
+    "cpu.fp_classify.f64.occupancy_cycles": 3,
+    "cpu.fp_compare.f32.latency_cycles": 3,
+    "cpu.fp_compare.f32.occupancy_cycles": 3,
+    "cpu.fp_compare.f64.latency_cycles": 3,
+    "cpu.fp_compare.f64.occupancy_cycles": 3,
+    "cpu.fp_convert.f32_to_f64.latency_cycles": 4,
+    "cpu.fp_convert.f32_to_f64.occupancy_cycles": 4,
+    "cpu.fp_convert.f64_to_f32.latency_cycles": 4,
+    "cpu.fp_convert.f64_to_f32.occupancy_cycles": 4,
+    "cpu.fp_divide.f32.latency_cycles": 28,
+    "cpu.fp_divide.f32.occupancy_cycles": 28,
+    "cpu.fp_divide.f32.special.latency_cycles": 3,
+    "cpu.fp_divide.f32.special.occupancy_cycles": 3,
+    "cpu.fp_divide.f64.latency_cycles": 57,
+    "cpu.fp_divide.f64.occupancy_cycles": 57,
+    "cpu.fp_divide.f64.special.latency_cycles": 3,
+    "cpu.fp_divide.f64.special.occupancy_cycles": 3,
+    "cpu.fp_fma.f32.latency_cycles": 5,
+    "cpu.fp_fma.f32.occupancy_cycles": 5,
+    "cpu.fp_fma.f64.latency_cycles": 6,
+    "cpu.fp_fma.f64.occupancy_cycles": 6,
+    "cpu.fp_load.f32.latency_cycles": 2,
+    "cpu.fp_load.f32.occupancy_cycles": 1,
+    "cpu.fp_load.f64.latency_cycles": 2,
+    "cpu.fp_load.f64.occupancy_cycles": 1,
+    "cpu.fp_minmax.f32.latency_cycles": 4,
+    "cpu.fp_minmax.f32.occupancy_cycles": 4,
+    "cpu.fp_minmax.f64.latency_cycles": 4,
+    "cpu.fp_minmax.f64.occupancy_cycles": 4,
+    "cpu.fp_move_from_int.f32.latency_cycles": 4,
+    "cpu.fp_move_from_int.f32.occupancy_cycles": 4,
+    "cpu.fp_move_from_int.f64.latency_cycles": 4,
+    "cpu.fp_move_from_int.f64.occupancy_cycles": 4,
+    "cpu.fp_move_to_int.f32.latency_cycles": 3,
+    "cpu.fp_move_to_int.f32.occupancy_cycles": 3,
+    "cpu.fp_move_to_int.f64.latency_cycles": 3,
+    "cpu.fp_move_to_int.f64.occupancy_cycles": 3,
+    "cpu.fp_multiply.f32.latency_cycles": 5,
+    "cpu.fp_multiply.f32.occupancy_cycles": 5,
+    "cpu.fp_multiply.f64.latency_cycles": 6,
+    "cpu.fp_multiply.f64.occupancy_cycles": 6,
+    "cpu.fp_sign.f32.latency_cycles": 4,
+    "cpu.fp_sign.f32.occupancy_cycles": 4,
+    "cpu.fp_sign.f64.latency_cycles": 4,
+    "cpu.fp_sign.f64.occupancy_cycles": 4,
+    "cpu.fp_sqrt.f32.latency_cycles": 27,
+    "cpu.fp_sqrt.f32.occupancy_cycles": 27,
+    "cpu.fp_sqrt.f32.special.latency_cycles": 3,
+    "cpu.fp_sqrt.f32.special.occupancy_cycles": 3,
+    "cpu.fp_sqrt.f64.latency_cycles": 56,
+    "cpu.fp_sqrt.f64.occupancy_cycles": 56,
+    "cpu.fp_sqrt.f64.special.latency_cycles": 3,
+    "cpu.fp_sqrt.f64.special.occupancy_cycles": 3,
+    "cpu.fp_store.f32.latency_cycles": 1,
+    "cpu.fp_store.f32.occupancy_cycles": 1,
+    "cpu.fp_store.f64.latency_cycles": 1,
+    "cpu.fp_store.f64.occupancy_cycles": 1,
+    "cpu.fp_subtract.f32.latency_cycles": 5,
+    "cpu.fp_subtract.f32.occupancy_cycles": 5,
+    "cpu.fp_subtract.f64.latency_cycles": 6,
+    "cpu.fp_subtract.f64.occupancy_cycles": 6,
+    "cpu.fp_to_int.f32.latency_cycles": 3,
+    "cpu.fp_to_int.f32.occupancy_cycles": 3,
+    "cpu.fp_to_int.f64.latency_cycles": 3,
+    "cpu.fp_to_int.f64.occupancy_cycles": 3,
+    "cpu.int_to_fp.f32.latency_cycles": 4,
+    "cpu.int_to_fp.f32.occupancy_cycles": 4,
+    "cpu.int_to_fp.f64.latency_cycles": 4,
+    "cpu.int_to_fp.f64.occupancy_cycles": 4,
+    "cpu.integer.latency_cycles": 1,
+    "cpu.integer.occupancy_cycles": 1,
+    "cpu.issue_cycles": 1,
+    "cpu.load.latency_cycles": 2,
+    "cpu.load.occupancy_cycles": 1,
+    "cpu.multiply.latency_cycles": 8,
+    "cpu.multiply.occupancy_cycles": 8,
+    "cpu.store.latency_cycles": 1,
+    "cpu.store.occupancy_cycles": 1,
+    "memory.dram_latency_cycles": 12,
+    "memory.dram_per_byte_cycles": 0.0625,
+    "memory.immutable_access_cycles": 1,
+    "memory.l1d.hit_cycles": 1.0,
+    "memory.l1d.miss_cycles": 1,
+    "memory.l1i.hit_cycles": 1,
+    "memory.l1i.miss_cycles": 1,
+    "memory.l2.hit_cycles": 1.0,
+    "memory.l2.miss_cycles": 1,
+    "memory.snoop_cycles": 1
+  },
+  "profile": "phase1-public",
+  "resources": [
+    {
+      "capacity": 1,
+      "id": 0,
+      "name": "cpu.issue",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 1,
+      "name": "cpu.integer_alu",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 2,
+      "name": "cpu.muldiv",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 3,
+      "name": "accelerator.issue.load",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 4,
+      "name": "accelerator.issue.execute",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 5,
+      "name": "accelerator.issue.store",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 6,
+      "name": "accelerator.controller.load",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 7,
+      "name": "accelerator.controller.execute",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 8,
+      "name": "accelerator.controller.store",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 9,
+      "name": "cpu.control",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 10,
+      "name": "cpu.rocc_dispatch",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 11,
+      "name": "memory.shared",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 12,
+      "name": "accelerator.storage.scratchpad.0",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 13,
+      "name": "accelerator.storage.scratchpad.1",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 14,
+      "name": "accelerator.storage.scratchpad.2",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 15,
+      "name": "accelerator.storage.scratchpad.3",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 16,
+      "name": "accelerator.storage.accumulator.all",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 17,
+      "name": "cpu.fpu_conservative_serial",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 18,
+      "name": "memory.l1d.probe",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 19,
+      "name": "memory.l2.data.bank.0",
+      "queue_capacity": 64
+    },
+    {
+      "capacity": 1,
+      "id": 20,
+      "name": "memory.l2.data.bank.1",
+      "queue_capacity": 64
+    },
+    {
+      "capacity": 1,
+      "id": 21,
+      "name": "memory.l2.data.bank.2",
+      "queue_capacity": 64
+    },
+    {
+      "capacity": 1,
+      "id": 22,
+      "name": "memory.l2.data.bank.3",
+      "queue_capacity": 64
+    },
+    {
+      "capacity": 1,
+      "id": 23,
+      "name": "memory.l2.data.bank.4",
+      "queue_capacity": 64
+    },
+    {
+      "capacity": 1,
+      "id": 24,
+      "name": "memory.l2.data.bank.5",
+      "queue_capacity": 64
+    },
+    {
+      "capacity": 1,
+      "id": 25,
+      "name": "memory.l2.data.bank.6",
+      "queue_capacity": 64
+    },
+    {
+      "capacity": 1,
+      "id": 26,
+      "name": "memory.l2.data.bank.7",
+      "queue_capacity": 64
+    },
+    {
+      "capacity": 1,
+      "id": 27,
+      "name": "accelerator.storage.accumulator.bank.0",
+      "queue_capacity": 0
+    },
+    {
+      "capacity": 1,
+      "id": 28,
+      "name": "accelerator.storage.accumulator.bank.1",
+      "queue_capacity": 0
+    }
+  ],
+  "schema": "merlin.annotated_spike_model",
+  "scope": {
+    "kind": "counter_pc_pair"
+  },
+  "target": {
+    "assumptions": {
+      "accumulator_readout_translation_hits": 1,
+      "reader_a_ready_with_transaction_credit": 1,
+      "reader_packet_last_response_bound": 1,
+      "scratchpad_load_fifo_responses": 1,
+      "scratchpad_load_translation_hits": 1,
+      "source_d_no_external_banked_store_stalls": 1,
+      "source_instruction_suffix_commit_validation": 1
+    },
+    "hardware": {
+      "accumulator_bank_count": 2,
+      "accumulator_bank_rows": 512,
+      "accumulator_bytes": 4,
+      "accumulator_localaddr_contiguous_banks": 1,
+      "accumulator_read_response_cycles": 1,
+      "accumulator_rows": 1024,
+      "accumulator_scale_pipeline_stages": 8,
+      "accumulator_two_port_storage": 1,
+      "accumulator_write_pipeline_stages": 2,
+      "address_bits": 32,
+      "custom_opcode": 123,
+      "custom_opcode_mask": 127,
+      "dim": 16,
+      "element_bytes": 1,
+      "execute_command_lookahead_heads": 3,
+      "execute_completion_at_mesh_last_response": 1,
+      "execute_completion_pending_register": 1,
+      "execute_control_queue_entries": 5,
+      "execute_last_row_pops_in_compute": 1,
+      "execute_mesh_matmul_ids": 5,
+      "execute_mesh_output_delay": 1,
+      "execute_mesh_shifter_banks": 1,
+      "execute_mesh_tag_queue_entries": 6,
+      "execute_mesh_tile_latency": 0,
+      "execute_sp_response_queue_entries": 4,
+      "execute_sram_response_queue_entries": 1,
+      "execute_waiting_state_can_fire_first_row": 1,
+      "execute_ws_garbage_preload_uses_actual_total_rows": 1,
+      "execute_ws_minimum_total_rows": 4,
+      "first_layer_optimizations": 1,
+      "full_acc_load_input_queue_entries": 2,
+      "full_acc_load_input_register_entries": 1,
+      "full_acc_load_scale_args_present": 0,
+      "full_acc_load_scale_pipeline_stages": 0,
+      "full_acc_load_separate_scaler": 1,
+      "full_width_accumulator_readout": 1,
+      "i8_acc_load_identity_scale": 1,
+      "i8_acc_load_mask_byte_expansion": 4,
+      "i8_acc_load_signed_extension": 1,
+      "identity_completed_ring_entries": 3,
+      "identity_ingress_queue_entries": 2,
+      "identity_ingress_register_entries": 1,
+      "identity_pixel_register_entries": 1,
+      "identity_scale_input_stages": 1,
+      "identity_scale_output_stages": 1,
+      "identity_scale_queue_entries": 3,
+      "inclusive_hit_directory_stages": 1,
+      "inclusive_hit_plan_stages": 1,
+      "inclusive_hit_source_d_stages": 2,
+      "loop_conv_command_queue_entries": 2,
+      "loop_conv_command_queue_flow": 0,
+      "loop_conv_command_queue_pipe": 0,
+      "loop_matmul_command_queue_entries": 2,
+      "loop_matmul_command_queue_flow": 0,
+      "loop_matmul_command_queue_pipe": 0,
+      "mesh_last_uses_actual_total_rows": 1,
+      "mshr_probe_response_register_stages": 1,
+      "mshr_resident_dirty_put_no_wait_at_source_d_request": 1,
+      "mshr_resident_get_no_wait_at_source_d_request": 1,
+      "mshr_zero_offset_grant_wormhole": 1,
+      "normalizations": 0,
+      "normalizer_passthrough_queue_entries": 2,
+      "pool_garbage_metadata_bypass": 1,
+      "pool_writer_single_reduction_register": 1,
+      "pool_writer_store_only_last_request": 1,
+      "raw_command_queue_entries": 2,
+      "raw_command_queue_flow": 0,
+      "raw_command_queue_pipe": 0,
+      "reader_beat_bytes": 16,
+      "reader_beat_merger_stages": 1,
+      "reader_max_request_bytes": 64,
+      "reader_tl_buffer_entries": 2,
+      "reader_tl_buffer_flow": 0,
+      "reader_tl_buffer_pipe": 0,
+      "reader_tl_buffer_stages": 3,
+      "reader_tlb_queue_entries": 1,
+      "reader_tracker_entries": 16,
+      "reader_tracker_first_free": 1,
+      "reader_transaction_entries": 16,
+      "reader_translation_queue_entries": 1,
+      "reader_translation_queue_flow": 0,
+      "reader_translation_queue_pipe": 1,
+      "reader_translation_queue_stages": 2,
+      "relu_same_accumulator_scale_pipeline": 1,
+      "reset_accumulator_activation": 0,
+      "rocc_command_router_queue_entries": 2,
+      "rocc_command_router_queue_flow": 0,
+      "rocc_command_router_queue_pipe": 0,
+      "scheduler_directory_read_at_mshr_allocation": 1,
+      "scratchpad_rows": 16384,
+      "scratchpad_singleported": 1,
+      "selected_has_loop_conv": 1,
+      "selected_mvin_cols_bits": 7,
+      "selected_mvin_rows_bits": 5,
+      "sinkc_data_queue_stages": 1,
+      "sinkd_first_last_response": 1,
+      "source_completion_priority_execute_load_store": 1,
+      "source_controller_visibility_stages": {
+        "execute": 2,
+        "load": 1,
+        "store": 1
+      },
+      "source_d_banked_store_banks": 8,
+      "source_d_client_beat_bytes": 16,
+      "source_d_read_sram_stages": 2,
+      "source_d_s1_last_input_retires_busy": 1,
+      "source_d_s2_entries": 1,
+      "source_d_s3_entries": 1,
+      "source_d_s4_entries": 1,
+      "source_d_sram_read_stages": 2,
+      "source_d_write_chunk_bytes": 8,
+      "source_full_raw_scale_pipeline": 8,
+      "source_rs_valid_registered_stages": 1,
+      "source_sink_a_put_beats": 40,
+      "source_sink_a_put_lists": 40,
+      "store_block_last_only": 1,
+      "store_block_stride_rows": 16,
+      "store_controller_last_request_releases_command": 1,
+      "store_dma_completion_register_stages": 1,
+      "store_dma_credit_reuse_register_stages": 1,
+      "store_dma_response_at_local_read_acceptance": 1,
+      "store_dma_tracker_entries": 2,
+      "stream_writer_block_registers": 4,
+      "unrolled_command_queue_entries": 2,
+      "unrolled_command_queue_flow": 0,
+      "unrolled_command_queue_pipe": 0,
+      "write_dispatch_queue_entries": 2,
+      "write_issue_queue_entries": 5,
+      "write_norm_queue_entries": 6,
+      "write_scale_queue_entries": 6,
+      "writer_beat_bytes": 16,
+      "writer_max_request_bytes": 64,
+      "writer_tlb_queue_entries": 1,
+      "writer_transaction_entries": 16,
+      "writer_translation_queue_entries": 1,
+      "writer_translation_queue_pipe": 1,
+      "ws_minimum_input_rows": 4,
+      "zero_writer_max_columns": 64,
+      "zero_writer_pixel_register_entries": 1,
+      "zero_writer_request_register_entries": 1
+    },
+    "prices": {
+      "compute_os": {
+        "latency_cycles": 94,
+        "latency_per_byte_cycles": 0,
+        "latency_per_mac_cycles": 0,
+        "occupancy_cycles": 94,
+        "occupancy_per_byte_cycles": 0,
+        "occupancy_per_mac_cycles": 0
+      },
+      "compute_ws": {
+        "latency_cycles": 40.0,
+        "latency_per_byte_cycles": 0,
+        "latency_per_mac_cycles": 0.00390625,
+        "occupancy_cycles": 1,
+        "occupancy_per_byte_cycles": 0,
+        "occupancy_per_mac_cycles": 0.00390625
+      },
+      "config": {
+        "latency_cycles": 1,
+        "latency_per_byte_cycles": 0,
+        "latency_per_mac_cycles": 0,
+        "occupancy_cycles": 1,
+        "occupancy_per_byte_cycles": 0,
+        "occupancy_per_mac_cycles": 0
+      },
+      "fence": {
+        "latency_cycles": 0,
+        "latency_per_byte_cycles": 0,
+        "latency_per_mac_cycles": 0,
+        "occupancy_cycles": 0,
+        "occupancy_per_byte_cycles": 0,
+        "occupancy_per_mac_cycles": 0
+      },
+      "flush": {
+        "latency_cycles": 1,
+        "latency_per_byte_cycles": 0,
+        "latency_per_mac_cycles": 0,
+        "occupancy_cycles": 1,
+        "occupancy_per_byte_cycles": 0,
+        "occupancy_per_mac_cycles": 0
+      },
+      "load": {
+        "latency_cycles": 10.0,
+        "latency_per_byte_cycles": 0.0625,
+        "latency_per_mac_cycles": 0,
+        "occupancy_cycles": 1,
+        "occupancy_per_byte_cycles": 0.0625,
+        "occupancy_per_mac_cycles": 0
+      },
+      "pool_store": {
+        "latency_cycles": 16,
+        "latency_per_byte_cycles": 0.0625,
+        "latency_per_mac_cycles": 0,
+        "occupancy_cycles": 1,
+        "occupancy_per_byte_cycles": 0.0625,
+        "occupancy_per_mac_cycles": 0
+      },
+      "preload": {
+        "latency_cycles": 12.0,
+        "latency_per_byte_cycles": 0,
+        "latency_per_mac_cycles": 0,
+        "occupancy_cycles": 16,
+        "occupancy_per_byte_cycles": 0,
+        "occupancy_per_mac_cycles": 0
+      },
+      "store": {
+        "latency_cycles": 20.0,
+        "latency_per_byte_cycles": 0.0625,
+        "latency_per_mac_cycles": 0,
+        "occupancy_cycles": 1,
+        "occupancy_per_byte_cycles": 0.0625,
+        "occupancy_per_mac_cycles": 0
+      },
+      "store_act1": {
+        "latency_cycles": 16,
+        "latency_per_byte_cycles": 0.0625,
+        "latency_per_mac_cycles": 0,
+        "occupancy_cycles": 1,
+        "occupancy_per_byte_cycles": 0.0625,
+        "occupancy_per_mac_cycles": 0
+      }
+    },
+    "scheduling": {
+      "accumulator_readout_arrival": 1,
+      "accumulator_readout_full_packets": 1,
+      "accumulator_readout_packet_geometry": 1,
+      "accumulator_streamed_readout": 1,
+      "allow_dependency_ordered_phases": 1,
+      "bounded_ws_descriptor_consumption": 1,
+      "bounded_ws_operand_release": 1,
+      "conservative_local_store_holds": 1,
+      "controller_entries": {
+        "execute": 10,
+        "load": 8,
+        "store": 2
+      },
+      "dma_commands": {
+        "load": 2,
+        "store": 2
+      },
+      "issue_latency_cycles": 1,
+      "issue_occupancy_cycles": 1,
+      "late_accumulator_write_phases": 1,
+      "load_configuration_request_lifetime": 1,
+      "pool_relu_shared_scale_pipeline": 1,
+      "require_fenced_phases": 1,
+      "reservations": {
+        "execute": 16,
+        "load": 8,
+        "store": 4
+      },
+      "scratchpad_bank_count": 4,
+      "scratchpad_bank_rows": 4096,
+      "scratchpad_packet_loads": 1,
+      "scratchpad_request_admission": 1,
+      "scratchpad_row_loads": 1,
+      "serialized_execute_epochs": 1,
+      "serialized_output_stationary_epochs": 1,
+      "source_accumulator_row_ports": 1,
+      "source_aligned_i8_readout": 1,
+      "source_banked_accumulator_bounds": 1,
+      "source_bounded_mul_pre_pairing": 1,
+      "source_cold_write_misses": 1,
+      "source_controller_visibility": 1,
+      "source_d_read_input_retirement": 1,
+      "source_d_shared_pipeline": 1,
+      "source_deferred_cpu_read_lookup": 1,
+      "source_deferred_read_lookup": 1,
+      "source_fenced_single_mul": 1,
+      "source_full_accumulator_load": 1,
+      "source_full_raw_packet_readout": 1,
+      "source_identity_i8_accumulator_load": 1,
+      "source_identity_ingress": 1,
+      "source_masked_i8_readout": 1,
+      "source_masked_packet_readout": 1,
+      "source_masked_probe_sinkc": 1,
+      "source_memory_beat_forwarding": 1,
+      "source_multiblock_i8_readout": 1,
+      "source_ordered_pool_readout": 1,
+      "source_ordered_resident_dirty_put": 1,
+      "source_raw_command_ingress": 1,
+      "source_reader_memory_owned_cache_pipeline": 1,
+      "source_reader_registered_path": 1,
+      "source_resident_dirty_put_request_retirement": 1,
+      "source_resident_get_request_retirement": 1,
+      "source_rocc_command_router": 1,
+      "source_store_local_request_completion": 1,
+      "source_store_request_release": 1,
+      "source_ws_first_row_bypass": 1,
+      "source_ws_garbage_preload_total_rows": 1,
+      "source_ws_operand_pipeline": 1,
+      "source_ws_total_rows_completion": 1,
+      "source_zero_writer": 1,
+      "split_ws_accumulate_operands": 1,
+      "split_ws_feed_lifetimes": 1,
+      "version": 5,
+      "wide_scratchpad_row_publication": 1,
+      "ws_feed_queue_release": 1,
+      "ws_preload_operand_ownership": 1,
+      "ws_resident_mul_pre_pairing": 1
+    },
+    "source_banked_accumulator_receipt_sha256": "6e2a25aff747c4fc219336b9698d81a18c1e39000f91654c3134f502e67765e0",
+    "source_identity_i8_accumulator_load_receipt_sha256": "6126b4296abd4b2aa356c2ca46a1192b039417c63602cf1f7f5be3b0b0605d47",
+    "source_ordered_pool_readout_receipt_sha256": "7b8cfe3b9044191bb5a0340b44f3fcf82f1f36144416f71a9c48788c1a8240b5",
+    "source_resident_get_receipt_sha256": "0992fa5b0c7362647bc9cdcd0f07f5711769c9bce0436ace9f6db5ee0c08c64a"
+  }
+}
