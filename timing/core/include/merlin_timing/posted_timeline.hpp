@@ -73,7 +73,7 @@ class PostedTimeline {
     if(failed_)return false;
     if(std::size_t(kind)>=std::size_t(Kind::count)||!action||at==UINT64_MAX||events_.size()>=spec_.pending||at<closed_||(dispatching_&&at<clock_))
       return fail("unbounded, retroactive or empty posted event");
-    for(auto t:dependencies)if(!valid(t))return fail("unknown completion dependency");
+    for(const auto& t:dependencies)if(!valid(t))return fail("unknown completion dependency");
     if(next_==UINT64_MAX)return fail("posted event identity overflow");
     events_.push_back({next_++,at,std::move(dependencies),std::move(action),kind,settled});
     ++classes_[std::size_t(kind)].posted;peak_pending_=std::max(peak_pending_,events_.size());return true;
@@ -96,7 +96,7 @@ class PostedTimeline {
     if(token.state_->source_progress)last_progress_dispatch_=dispatched_;
     return true;
   }
-  std::optional<Cycle> completed(Token t)const {
+  std::optional<Cycle> completed(const Token& t)const {
     return !failed_&&valid(t)?t.state_->completed:std::optional<Cycle>{};
   }
   bool has_deferred_values()const{return !visibility_.empty();}
@@ -131,12 +131,12 @@ class PostedTimeline {
       if(visibility_.size()>=1048576&&!visibility_.count(declared[i]))return fail("deferred value capacity");
       visibility_.try_emplace(declared[i]);
     }
-    const auto depend=[&](Token t){if(!completed(t))dependencies.push_back(t);};
+    const auto depend=[&](const Token& t){if(!completed(t))dependencies.push_back(t);};
     const auto read=[&](ValueId id,bool retained){
       const auto found=visibility_.find(id);if(found==visibility_.end())return;
       auto &state=found->second;if(state.writer)depend(predecessor(id,*state.writer));
       state.readers.erase(std::remove_if(state.readers.begin(),state.readers.end(),
-        [&](auto t){return completed(t).has_value();}),state.readers.end());
+        [&](const auto& t){return completed(t).has_value();}),state.readers.end());
       state.readers.push_back(retained?complete:admitted);
     };
     for(std::size_t i=0;i<event.reads.size;++i)read(event.reads[i],event.hold_reads_until_ready);
@@ -144,11 +144,11 @@ class PostedTimeline {
     for(std::size_t i=0;i<event.writes.size;++i){
       const auto found=visibility_.find(event.writes[i]);if(found==visibility_.end())continue;
       auto &state=found->second;if(state.writer&&state.writer->id!=complete.id)depend(predecessor(event.writes[i],*state.writer));
-      for(auto reader:state.readers)if(reader.id!=admitted.id&&reader.id!=complete.id)depend(reader);
+      for(const auto& reader:state.readers)if(reader.id!=admitted.id&&reader.id!=complete.id)depend(reader);
       state.readers.clear();state.writer=complete;
     }
-    std::sort(dependencies.begin(),dependencies.end(),[](auto a,auto b){return a.id<b.id;});
-    dependencies.erase(std::unique(dependencies.begin(),dependencies.end(),[](auto a,auto b){return a.id==b.id;}),dependencies.end());
+    std::sort(dependencies.begin(),dependencies.end(),[](const auto& a,const auto& b){return a.id<b.id;});
+    dependencies.erase(std::unique(dependencies.begin(),dependencies.end(),[](const auto& a,const auto& b){return a.id==b.id;}),dependencies.end());
     return true;
   }
   // No implicit drain to an unknown future. In particular a LOAD actor cannot
@@ -161,12 +161,12 @@ class PostedTimeline {
       auto chosen=events_.size();Cycle earliest=UINT64_MAX;std::uint64_t identity=UINT64_MAX;bool settled=true;
       for(std::size_t i=0;i<events_.size();++i){
         auto at=events_[i].at;bool ready=true;
-        for(auto t:events_[i].dependencies){const auto &done=t.state_->completed;if(!done){ready=false;break;}at=std::max(at,*done);}
+        for(const auto& t:events_[i].dependencies){const auto &done=t.state_->completed;if(!done){ready=false;break;}at=std::max(at,*done);}
         if(ready&&at<exclusive&&(at<earliest||(at==earliest&&(events_[i].settled<settled||(events_[i].settled==settled&&events_[i].id<identity))))){chosen=i;earliest=at;identity=events_[i].id;settled=events_[i].settled;}
       }
       if(chosen==events_.size())break;
       if(!dispatch_credit())return false;
-      auto event=std::move(events_[chosen]);events_.erase(events_.begin()+chosen);
+      auto event=take_event(chosen);
       if(earliest<clock_)return fail("retroactive dependency release");
       clock_=earliest;++dispatched_;dispatching_=true;
       auto &metrics=classes_[std::size_t(event.kind)];++metrics.dispatched;
@@ -189,12 +189,12 @@ class PostedTimeline {
     auto chosen=events_.size();Cycle earliest=UINT64_MAX;std::uint64_t identity=UINT64_MAX;bool settled=true;
     for(std::size_t i=0;i<events_.size();++i){
       auto at=events_[i].at;bool ready=true;
-      for(auto t:events_[i].dependencies){const auto &done=t.state_->completed;if(!done){ready=false;break;}at=std::max(at,*done);}
+      for(const auto& t:events_[i].dependencies){const auto &done=t.state_->completed;if(!done){ready=false;break;}at=std::max(at,*done);}
       if(ready&&(at<earliest||(at==earliest&&(events_[i].settled<settled||(events_[i].settled==settled&&events_[i].id<identity))))){chosen=i;earliest=at;identity=events_[i].id;settled=events_[i].settled;}
     }
     if(chosen==events_.size())return false;
     if(!dispatch_credit())return false;
-    auto event=std::move(events_[chosen]);events_.erase(events_.begin()+chosen);
+    auto event=take_event(chosen);
     if(earliest<clock_ || earliest<closed_)return fail("retroactive dependency release");
     clock_=closed_=earliest;++dispatched_;dispatching_=true;
     auto &metrics=classes_[std::size_t(event.kind)];++metrics.dispatched;
@@ -214,7 +214,7 @@ class PostedTimeline {
     Summary out;out.classes=classes_;out.peak_pending=peak_pending_;out.closed=closed_;out.failed=failed_;
     out.unresolved_tokens=pending_tokens_.size();out.live_tokens=token_ledger_->live;out.peak_live_tokens=token_ledger_->peak;
     for(const auto&e:events_){auto &c=out.classes[std::size_t(e.kind)];++c.pending;
-      for(auto t:e.dependencies)if(!t.state_->completed){++c.blocked_on_tokens;break;}}
+      for(const auto& t:e.dependencies)if(!t.state_->completed){++c.blocked_on_tokens;break;}}
     return out;
   }
   Progress progress()const{return {closed_,events_.size(),dispatched_,!failed_&&events_.empty()&&pending_tokens_.empty(),failed_};}
@@ -222,6 +222,14 @@ class PostedTimeline {
   struct Visibility {std::optional<Token>writer;std::vector<Token>readers;};
   std::map<ValueId,Visibility>visibility_;
   struct Event {std::uint64_t id;Cycle at;std::vector<Token> dependencies;Action action;Kind kind;bool settled;};
+  Event take_event(std::size_t index) {
+    // Dispatch is ordered by readiness, settlement and original event ID.
+    // Vector position does not participate in that comparison.
+    auto event=std::move(events_[index]);
+    if(index+1!=events_.size())events_[index]=std::move(events_.back());
+    events_.pop_back();
+    return event;
+  }
   bool dispatch_credit(){
     if(dispatched_==UINT64_MAX)return fail("posted diagnostic dispatch count overflow");
     const auto interval=dispatched_-last_progress_dispatch_;

@@ -28,6 +28,24 @@ int main(){
  assert(stepped.step(true)&&stepped.completed(*accepted)==12&&stepped.now()==12);
  assert(stepped.post(12,{},[](auto&,auto){}));assert(stepped.step(true));
  assert(!stepped.post(11,{},[](auto&,auto){}));
+ // Removing the first ready entry may move a younger event before an
+ // older one in storage. Same-edge order still follows settlement and ID.
+ {
+   PostedTimeline tied({16,16,64});
+   auto ready=tied.token();assert(ready);
+   std::vector<unsigned> order;
+   const auto record=[&](unsigned value){return [&,value](auto&,auto cycle){assert(cycle==8);order.push_back(value);};};
+   assert(tied.post(8,{},[&](auto&q,auto){order.push_back(0);assert(q.complete(*ready));}));
+   assert(tied.post_settled(8,{},record(5)));
+   assert(tied.post(8,{*ready},record(1)));
+   assert(tied.post(8,{},record(2)));
+   assert(tied.step(true));
+   assert(tied.post(8,{},record(3)));
+   assert(tied.post(8,{*ready},record(4)));
+   assert(tied.advance(8,true));assert((order==std::vector<unsigned>{0}));
+   assert(tied.advance(9,true));assert((order==std::vector<unsigned>{0,1,2,3,4,5}));
+   assert(tied.progress().complete&&tied.summary().peak_pending==5);
+ }
  PostedTimeline diagnostic32({2,33554432,16});assert(diagnostic32.token()->id==1);
  PostedTimeline diagnostic64({2,67108864,16});assert(diagnostic64.token()->id==1);
  bool oversized=false;try{PostedTimeline invalid({2,67108865,16});}catch(const std::invalid_argument&){oversized=true;}assert(oversized);
