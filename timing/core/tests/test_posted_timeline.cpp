@@ -46,6 +46,26 @@ int main(){
    assert(tied.advance(9,true));assert((order==std::vector<unsigned>{0,1,2,3,4,5}));
    assert(tied.progress().complete&&tied.summary().peak_pending==5);
  }
+ // Posting time is a lower bound. An older event can be blocked, then tie
+ // with other ready work after its original completion is published.
+ {
+   PostedTimeline bounds({16,16,64});
+   auto later=bounds.token();assert(later);
+   std::vector<unsigned> order;
+   const auto record=[&](unsigned value,Cycle when){return [&,value,when](auto&,auto cycle){assert(cycle==when);order.push_back(value);};};
+   assert(bounds.post(1,{*later},record(3,9)));
+   assert(bounds.post_settled(9,{},record(6,9)));
+   assert(bounds.post(9,{},[&](auto&q,auto at){assert(at==9);order.push_back(2);assert(q.complete(*later));}));
+   assert(bounds.post(2,{},record(1,2)));
+   assert(bounds.post(9,{},record(4,9)));
+   assert(bounds.post(8,{*later},record(5,9)));
+   assert(bounds.advance(2,true)&&order.empty());
+   assert(bounds.advance(9,true)&&(order==std::vector<unsigned>{1})&&!bounds.completed(*later));
+   assert(bounds.step(true)&&(order==std::vector<unsigned>{1,2})&&bounds.completed(*later)==9);
+   assert(bounds.advance(9,true)&&(order==std::vector<unsigned>{1,2}));
+   assert(bounds.advance(10,true)&&(order==std::vector<unsigned>{1,2,3,4,5,6}));
+   assert(bounds.summary().classes[std::size_t(PostedTimeline::Kind::other)].dependency_delay_cycles==9);
+ }
  PostedTimeline diagnostic32({2,33554432,16});assert(diagnostic32.token()->id==1);
  PostedTimeline diagnostic64({2,67108864,16});assert(diagnostic64.token()->id==1);
  bool oversized=false;try{PostedTimeline invalid({2,67108865,16});}catch(const std::invalid_argument&){oversized=true;}assert(oversized);

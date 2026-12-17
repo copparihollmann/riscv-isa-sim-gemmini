@@ -159,12 +159,7 @@ class PostedTimeline {
     if(dispatching_||!all_external_arrivals_closed||exclusive<closed_)
       return fail("missing closed source frontier or reentrant advance");
     while(true) {
-      auto chosen=events_.size();Cycle earliest=UINT64_MAX;std::uint64_t identity=UINT64_MAX;bool settled=true;
-      for(std::size_t i=0;i<events_.size();++i){
-        auto at=events_[i].at;bool ready=true;
-        for(const auto& t:events_[i].dependencies){const auto &done=t.state_->completed;if(!done){ready=false;break;}at=std::max(at,*done);}
-        if(ready&&at<exclusive&&(at<earliest||(at==earliest&&(events_[i].settled<settled||(events_[i].settled==settled&&events_[i].id<identity))))){chosen=i;earliest=at;identity=events_[i].id;settled=events_[i].settled;}
-      }
+      const auto [chosen,earliest]=next_ready(exclusive);
       if(chosen==events_.size())break;
       if(!dispatch_credit())return false;
       auto event=take_event(chosen);
@@ -187,12 +182,7 @@ class PostedTimeline {
   bool step(bool all_external_arrivals_closed) {
     if(failed_)return false;
     if(dispatching_ || !all_external_arrivals_closed)return fail("open source frontier during step");
-    auto chosen=events_.size();Cycle earliest=UINT64_MAX;std::uint64_t identity=UINT64_MAX;bool settled=true;
-    for(std::size_t i=0;i<events_.size();++i){
-      auto at=events_[i].at;bool ready=true;
-      for(const auto& t:events_[i].dependencies){const auto &done=t.state_->completed;if(!done){ready=false;break;}at=std::max(at,*done);}
-      if(ready&&(at<earliest||(at==earliest&&(events_[i].settled<settled||(events_[i].settled==settled&&events_[i].id<identity))))){chosen=i;earliest=at;identity=events_[i].id;settled=events_[i].settled;}
-    }
+    const auto [chosen,earliest]=next_ready(UINT64_MAX);
     if(chosen==events_.size())return false;
     if(!dispatch_credit())return false;
     auto event=take_event(chosen);
@@ -223,6 +213,27 @@ class PostedTimeline {
   struct Visibility {std::optional<Token>writer;std::vector<Token>readers;};
   std::map<ValueId,Visibility>visibility_;
   struct Event {std::uint64_t id;Cycle at;std::vector<Token> dependencies;Action action;Kind kind;bool settled;};
+  std::pair<std::size_t,Cycle> next_ready(Cycle exclusive)const {
+    auto chosen=events_.size();Cycle earliest=exclusive;std::uint64_t identity=0;bool settled=false;
+    for(std::size_t i=0;i<events_.size();++i){
+      const auto& event=events_[i];
+      const bool earlier_on_tie=event.settled<settled||(event.settled==settled&&event.id<identity);
+      auto at=event.at;
+      // Predecessors can only raise the posted cycle. An event that cannot
+      // beat the current key at its own posted cycle cannot win this scan.
+      if(at>earliest||(at==earliest&&!earlier_on_tie))continue;
+      for(const auto& token:event.dependencies){
+        const auto& done=token.state_->completed;
+        if(!done){at=UINT64_MAX;break;}
+        at=std::max(at,*done);
+        if(at>earliest||(at==earliest&&!earlier_on_tie))break;
+      }
+      if(at<earliest||(at==earliest&&earlier_on_tie)){
+        chosen=i;earliest=at;identity=event.id;settled=event.settled;
+      }
+    }
+    return {chosen,earliest};
+  }
   Event take_event(std::size_t index) {
     // Dispatch is ordered by readiness, settlement and original event ID.
     // Vector position does not participate in that comparison.
