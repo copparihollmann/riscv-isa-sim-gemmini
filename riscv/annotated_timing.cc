@@ -25,6 +25,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <string_view>
 #include <stdexcept>
 
 #if __has_include("timing_build_identity.h")
@@ -70,7 +71,10 @@ public:
   Model model;
   std::map<std::string, CpuCost> cpu_costs;
   std::optional<merlin_timing::ResourceId> issue_resource;
-  std::optional<Cycle> issue_cost, branch_taken, branch_not_taken;
+  std::optional<Cycle> issue_cost, branch_taken, branch_not_taken, subword_load_bypass;
+  const std::optional<IntegerDividerBound> divider_bound;
+  const std::optional<IntegerMultiplierSelection> multiplier_selection;
+  const std::optional<BitmanipAluService> bitmanip_service;
   merlin_timing::Engine engine;
   std::unique_ptr<EventTrace> event_trace;
   std::unique_ptr<ScopedResources> scoped_resources;
@@ -94,6 +98,7 @@ public:
   std::unique_ptr<Services> services;
   std::unique_ptr<TargetProvider> target;
   std::unique_ptr<merlin_timing::PostedTimeline> posted_timeline;
+  bool deferred_cpu_memory_writes = false;
   ObserveProviderFeatures target_features = nullptr;
   merlin_timing::ObserveInstructionContext target_context = nullptr;
   merlin_timing::ObserveImmutableInstructionSuffix target_suffix = nullptr;
@@ -107,6 +112,7 @@ public:
   bool temporal_rounding = false, temporal_flags = false;
   std::uint64_t instructions = 0, aborted_instructions = 0;
   std::uint64_t pc = 0, bits = 0, first_counter_pc = 0, first_counter_instruction = 0;
+  CpuInstruction decoded;
   unsigned accelerator_depth = 0;
   bool in_instruction = false, finished = false, counter_pending = false;
   bool access_overflow = false, command_pending = false, trapped = false;
@@ -128,7 +134,9 @@ public:
        const std::string &input, const std::vector<std::string> &libraries,
        std::function<unsigned(std::uint64_t, std::size_t)> classify,
        const std::string &scope_binding, const std::string &event_trace_path)
-      : model(path), engine(model.max_values, model.resources), report_path(output),
+      : model(path), subword_load_bypass(model.cycles("cpu.load.subword_bypass_cycles")),
+        divider_bound(integer_divider_bound(model)), multiplier_selection(integer_multiplier_selection(model)),
+        bitmanip_service(bitmanip_alu_service(model)), engine(model.max_values, model.resources), report_path(output),
         elf_digest(sha256_file(elf)), input_digest(input), counter_memory(model.max_memory_entries),
         memory_kind(std::move(classify)) {
     model.bind_scope(scope_binding, elf_digest, input_digest);
@@ -226,6 +234,8 @@ public:
     if(use_posted){
       if(!model.scope_pc_pair || !stop_after_selected_scope)
         throw std::invalid_argument("posted timeline requires exact selected ROI and accounting stop");
+      deferred_cpu_memory_writes = model.document.get<bool>(
+          "diagnostics.posted_source_timeline.pending_memory_visibility", false);
       // Software custody/dispatch guards only, NEVER hardware queue depths.
       // Defaults remain unchanged; larger public ROIs select explicit bounds.
       const auto guard=[this](const char*name,std::uint64_t fallback,std::uint64_t maximum){
@@ -424,15 +434,15 @@ public:
     if (cached != cpu_costs.end()) return cached->second;
     if (cpu_costs.size() >= 128) throw std::runtime_error("CPU cost cache budget exceeded");
     CpuCost cost{model.cycles(priced + ".latency_cycles"), model.cycles(priced + ".occupancy_cycles"), {}};
-    if (kind == "cpu.divide" && integer_divider_bound(model)) {
+    if (kind == CpuKinds::divide && divider_bound) {
       cost.latency = IntegerDividerBound::latency;
       cost.occupancy = IntegerDividerBound::occupancy;
     }
     // Operand-sensitive multiply: the per-instruction service replaces these
     // placeholders; an instruction without observed operands keeps the bound.
-    if (kind == "cpu.multiply") if (const auto selected = integer_multiplier_selection(model))
-      cost.latency = cost.occupancy = 8 + selected->response_cycles;
-    if(kind=="cpu.bitmanip"&&bitmanip_alu_service(model)){
+    if (kind == CpuKinds::multiply && multiplier_selection)
+      cost.latency = cost.occupancy = 8 + multiplier_selection->response_cycles;
+    if (kind == CpuKinds::bitmanip && bitmanip_service) {
       cost.latency=BitmanipAluService::latency;cost.occupancy=BitmanipAluService::occupancy;
     }
     const auto resources = model.document.get_child_optional("cpu_execution_resources");
@@ -488,34 +498,35 @@ public:
     // already closed timing account stops; prefix and selected ROI are intact.
     if (accounting_stopped) return;
     pc = address; bits = instruction;
+    decoded = decode_cpu(bits);
     if (event_trace || scoped_resources) {
       engine.trace_sink([this](const merlin_timing::Trace &record) {
         if (scoped_resources) scoped_resources->record(record);
         if (event_trace && !event_trace->full() && windows.size() == model.scope_window &&
             (counter_pending || pc == model.scope_begin_pc))
-          event_trace->record(record, pc, bits, decode_cpu(bits).kind, instructions);
+          event_trace->record(record, pc, bits, decoded.kind, instructions);
         if(event_trace && posted_timeline && (std::string(record.action)=="submit_detached") && !record.event.origin)
           unknown("posted diagnostic stage lacks original actor custody");
       });
     }
     accesses.clear(); access_overflow = false; command_pending = false;
-    const auto decoded = decode_cpu(bits);
+    const std::string_view kind = decoded.kind;
     divider_service.reset();
-    if(std::string(decoded.kind)=="cpu.divide")if(const auto service=integer_divider_bound(model);service&&service->operand_sensitive){
+    if (kind == CpuKinds::divide && divider_bound && divider_bound->operand_sensitive) {
       const auto*state=processor->get_state();
       divider_service=integer_divider_service(bits,state->XPR[(bits>>15)&31],state->XPR[(bits>>20)&31]);
     }
     multiplier_service.reset();
-    if(std::string(decoded.kind)=="cpu.multiply")if(const auto selected=integer_multiplier_selection(model)){
+    if (kind == CpuKinds::multiply && multiplier_selection) {
       const auto*state=processor->get_state();
-      multiplier_service=integer_multiplier_service(bits,state->XPR[(bits>>15)&31],state->XPR[(bits>>20)&31],selected->response_cycles);
+      multiplier_service=integer_multiplier_service(bits,state->XPR[(bits>>15)&31],state->XPR[(bits>>20)&31],multiplier_selection->response_cycles);
     }
     fp_special = false;
     if (model.fp_operand_timing && decoded.known &&
-        (std::string(decoded.kind) == "cpu.fp_divide" || std::string(decoded.kind) == "cpu.fp_sqrt")) {
+        (kind == CpuKinds::fp_divide || kind == CpuKinds::fp_sqrt)) {
       const auto &a = processor->get_state()->FPR[(bits >> 15) & 31];
       const auto &b = processor->get_state()->FPR[(bits >> 20) & 31];
-      fp_special = fp_divsqrt_special(std::string(decoded.kind) == "cpu.fp_sqrt", decoded.fp_width,
+      fp_special = fp_divsqrt_special(kind == CpuKinds::fp_sqrt, decoded.fp_width,
                                     a.v[0], a.v[1], b.v[0], b.v[1]);
     }
     if (decoded.custom) {
@@ -572,7 +583,7 @@ public:
     if(!target_context || !target)return;
     const auto current=instruction_context(merlin_timing::InstructionPhase::committed,next_pc);
     target_context(target.get(),&current);
-    if(!target_suffix || !primary_instructions || !decode_cpu(bits).custom)return;
+    if(!target_suffix || !primary_instructions || !decoded.custom)return;
     const auto observed=primary_instructions->instruction(pc);
     if(!observed || observed->bits!=bits || observed->length!=current.length ||
        current.pc>UINT64_MAX-current.length || current.next_pc!=current.pc+current.length ||
@@ -619,7 +630,7 @@ public:
     owned.retained_reads.assign(event.retained_reads.data,event.retained_reads.data+event.retained_reads.size);
     owned.demands.assign(event.demands.data,event.demands.data+event.demands.size);
     owned.origin=merlin_timing::StageOrigin{pc,bits,instructions,actor};
-    if(model.document.get<bool>("diagnostics.posted_source_timeline.pending_memory_visibility",false))owned.deferred_writes=memory_writes;
+    if (deferred_cpu_memory_writes) owned.deferred_writes = memory_writes;
     owned.hold_reads_until_ready=event.hold_reads_until_ready;owned.kind=merlin_timing::PostedTimeline::Kind::source_arrival;
     std::optional<merlin_timing::Result> accepted;
     merlin_timing::PostedEngineStage::post(q,engine,std::move(owned),{},*done,[&](const auto&r){accepted=r;});
@@ -732,7 +743,7 @@ public:
     if (accounting_stopped) return;
     accounted_instructions = instructions;
     observe_instruction_context(next_pc);
-    auto decoded = decode_cpu(bits);
+    const std::string_view kind = decoded.kind;
     add_feature(decoded.kind, 1);
     std::string priced_class = decoded.kind;
     if (decoded.fp_width) {
@@ -743,7 +754,7 @@ public:
       add_feature(priced_class, 1);
     }
     if (model.fp_operand_timing &&
-        (std::string(decoded.kind) == "cpu.fp_divide" || std::string(decoded.kind) == "cpu.fp_sqrt")) {
+        (kind == CpuKinds::fp_divide || kind == CpuKinds::fp_sqrt)) {
       add_feature(priced_class + (fp_special ? ".special" : ".normal"), 1);
       if (fp_special) priced_class += ".special";
     }
@@ -770,7 +781,7 @@ public:
     if (temporal && (decoded.branch || decoded.custom))
       unsafe("counter-derived control or accelerator operand is outside the timing trace contract");
     if (temporal && model.fp_operand_timing &&
-        (std::string(decoded.kind) == "cpu.fp_divide" || std::string(decoded.kind) == "cpu.fp_sqrt"))
+        (kind == CpuKinds::fp_divide || kind == CpuKinds::fp_sqrt))
       unsafe("counter-derived FP timing class is outside the timing trace contract");
     if(temporal&&divider_service)unsafe("counter-derived integer divide timing operands outside timing contract");
     if(temporal&&multiplier_service)unsafe("counter-derived integer multiply timing operands outside timing contract");
@@ -860,11 +871,10 @@ public:
     // Rocket bypasses aligned word/doubleword load data from the D-cache
     // response (fastLoadWord); byte/halfword loads take the slow sign-extension
     // path, one more cycle before a dependent executes (fastLoadByte=false).
-    if (std::string(decoded.kind) == CpuKinds::load && accesses.size() == 1 && accesses.front().bytes < 4)
-      if (const auto slow = model.cycles("cpu.load.subword_bypass_cycles")) {
-        latency = sum(latency, *slow);
-        add_feature("cpu.load.subword", 1);
-      }
+    if (subword_load_bypass && kind == CpuKinds::load && accesses.size() == 1 && accesses.front().bytes < 4) {
+      latency = sum(latency, *subword_load_bypass);
+      add_feature("cpu.load.subword", 1);
+    }
     if (decoded.branch) {
       const bool taken = next_pc != pc + instruction_bytes;
       add_feature(taken ? "cpu.branch_taken" : "cpu.branch_not_taken", 1);
@@ -878,7 +888,7 @@ public:
     }
     Event event{earliest, view(reads), view(writes), view(demands), latency, false, view(retained_reads)};
     const auto cpu = submit_cpu_stage(event,decoded.kind,data.writes,true);
-    if(!accesses.empty())memory->cpu_data_completed(cpu.ready,std::string(decoded.kind)==CpuKinds::atomic);
+    if(!accesses.empty())memory->cpu_data_completed(cpu.ready,kind==CpuKinds::atomic);
     if (decoded.accumulates_fflags)
       pending_flags = pending_flags && cpu.ready ?
           std::optional<Cycle>{std::max(*pending_flags, *cpu.ready)} : std::nullopt;
@@ -1012,17 +1022,17 @@ public:
         << ",\"instruction_fetch_service\":{\"mode\":\"" << (fetch_parcels_enabled?"selected_IBuf_one_retained_halfword":"per_instruction_fetch")
         << "\",\"limitations\":\"Fetch pipeline/FQ and prediction/redirect overlap remain unmodeled\"}"
         << ",\"instruction_miss_service\":\"" << (fetch_miss_controller?"selected_one_demand_ICache_lookup_refill_valid_replay":"legacy_private_cache_lookup") << "\""
-        << ",\"integer_divider_service\":" << (integer_divider_bound(model) ?
-          (std::string("{\"mode\":")+json_string(integer_divider_bound(model)->operand_sensitive?
+        << ",\"integer_divider_service\":" << (divider_bound ?
+          (std::string("{\"mode\":")+json_string(divider_bound->operand_sensitive?
             "selected_operand_count_sign_service":"provisional_component_service_bound")+
           ",\"maximum_request_to_valid_cycles\":67,\"response_ready\":\"assumed_immediate\","
           "\"scope\":\"MulDiv request acceptance to response availability and ready-state release\","
           "\"limitations\":\"No core writeback/arbitration or backpressure bound; whole-SoC estimate is not an upper bound\"}") : "null")
-        << ",\"integer_multiplier_service\":" << (integer_multiplier_selection(model) ?
+        << ",\"integer_multiplier_service\":" << (multiplier_selection ?
           (std::string("{\"mode\":\"selected_operand_early_out_service\",\"mul_unroll\":8,\"response_cycles\":")+
-          std::to_string(integer_multiplier_selection(model)->response_cycles)+",\"response_ready\":\"assumed_immediate\","
+          std::to_string(multiplier_selection->response_cycles)+",\"response_ready\":\"assumed_immediate\","
           "\"scope\":\"MulDiv request through s_mul early-out, the s_done_mul response and the dependent's execute edge\"}") : "null")
-        << ",\"bitmanip_alu_service\":" << (bitmanip_alu_service(model)?
+        << ",\"bitmanip_alu_service\":" << (bitmanip_service?
           "{\"mode\":\"selected_source_ALU_pipeline\",\"latency_cycles\":1,\"occupancy_cycles\":1,\"qualification\":\"not_established\"}":"null")
         << ",\"posted_source_timeline\":" << (posted_timeline ?
           (std::string("{\"enabled\":true,\"causal_dispatches\":")+std::to_string(posted_timeline->progress().dispatched)+
