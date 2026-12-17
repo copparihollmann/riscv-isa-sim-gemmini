@@ -10,6 +10,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <vector>
 namespace merlin_timing {
 // Causal execution kernel for source-owned actors. Posting an operation does
@@ -242,7 +243,9 @@ class PostedTimeline {
   bool failed_=false,dispatching_=false;std::string reason_;
   std::shared_ptr<TokenLedger>token_ledger_=std::make_shared<TokenLedger>();
   std::uint64_t next_token_=1;
-  std::map<std::uint64_t,std::shared_ptr<TokenState>>pending_tokens_;
+  // Completion roots are addressed only by original ID. Their enumeration
+  // order has no role in dispatch, dependency visibility or reporting.
+  std::unordered_map<std::uint64_t,std::shared_ptr<TokenState>>pending_tokens_;
   std::vector<Event>events_;
 };
 }

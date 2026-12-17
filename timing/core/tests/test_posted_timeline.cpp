@@ -62,6 +62,23 @@ int main(){
  }
  assert(stream.progress().complete&&stream.summary().live_tokens==1&&stream.summary().peak_live_tokens<=3);
  held.reset();assert(stream.summary().live_tokens==0);
+ // Growing the pending-root index cannot invalidate retained token handles
+ // or let an owner complete a different token when completion order varies.
+ {
+   PostedTimeline window({32,256,1024});
+   std::vector<PostedTimeline::Token> owners;
+   for(unsigned i=0;i<256;++i){auto token=window.token();assert(token);owners.push_back(*token);}
+   assert(window.summary().unresolved_tokens==owners.size());
+   for(unsigned i=0;i<owners.size();++i){
+     const auto ordinal=(i*71)%owners.size();
+     const auto token=owners[ordinal];
+     assert(window.post(i,{},[token](auto&q,auto){assert(q.complete(token));}));
+     assert(window.step(true)&&window.completed(token)==i);
+     assert(window.summary().unresolved_tokens==owners.size()-i-1);
+   }
+   assert(window.progress().complete&&window.summary().live_tokens==owners.size());
+   owners.clear();assert(window.summary().live_tokens==0);
+ }
  // A lost producer is not silently made ready or garbage collected.
  PostedTimeline lost({8,8,100});
  for(unsigned i=0;i<8;++i)assert(lost.token());
