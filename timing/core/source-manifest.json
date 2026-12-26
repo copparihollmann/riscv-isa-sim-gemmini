@@ -62,8 +62,8 @@
     },
     {
       "path": "include/merlin_timing/posted_timeline.hpp",
-      "bytes": 15129,
-      "sha256": "6097f67c8d9f8761a3473b2fcdca7a7efa711945443122a6dda83b9e3061c2a2"
+      "bytes": 15632,
+      "sha256": "a5b42ae52ede7cbc4716eb275b48683092cb49c7c87492d1bd12b2ca5afc3610"
     },
     {
       "path": "include/merlin_timing/ready_response_arbiter.hpp",
@@ -117,8 +117,8 @@
     },
     {
       "path": "tests/test_posted_timeline.cpp",
-      "bytes": 6123,
-      "sha256": "f69a19c9ad205ddf3d6a0bc8a69bdbc343459a07e1a26f67d63491a6e65c0f6c"
+      "bytes": 9204,
+      "sha256": "288fc9a915a795392d339d7833cfe83a798dcedff0873e2431d2783193f9e04a"
     },
     {
       "path": "tests/test_reservations.cpp",
