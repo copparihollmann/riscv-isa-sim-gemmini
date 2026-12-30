@@ -32,6 +32,10 @@ history touching only this directory:
    set, scratchpad addresses with garbage-field bits set). The change adds
    `local_is_garbage`, `local_data`, `sp_row` and `acc_row` and uses them in
    `mvin`, `mvout` and `compute`; pooling is unchanged.
+2. Nearest-even rounding. Upstream's `ROUND_NEAR_EVEN` finds the next integer
+   with a floating-point addition, which itself rounds up for a value just below
+   a whole number: 109 times 1/109 gave 2, and the RTL gives 1. The change adds
+   to the integer part instead, as `functional_baseline/rne_repair.py` does.
 
 ## Building
 
